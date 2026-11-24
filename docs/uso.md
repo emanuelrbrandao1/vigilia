@@ -4,7 +4,18 @@
 
 Em **Nova regra**, informe um nome e um ou mais domínios, um por linha. Um domínio também inclui seus subdomínios. Endereços agrupados compartilham a mesma cota.
 
-Para começar mais rápido, use **Começar de um grupo** (só ao criar uma regra): Redes sociais, Vídeos curtos, Streaming ou Vídeos. O grupo preenche os sites e o nome; a lista pode ser editada antes de salvar. Como em qualquer regra com vários sites, o limite é um só para o grupo inteiro: 30 minutos de Streaming valem para a soma de todos os serviços. Como um domínio inclui seus subdomínios, o grupo Vídeos (youtube.com) também limita o YouTube Music. A regra das 24 horas continua valendo: criar ou apertar um grupo é imediato; tirar um site do grupo ou aumentar o tempo espera 24 horas.
+Para começar mais rápido, use **Começar de um grupo** (só ao criar uma regra): Redes sociais, Vídeos curtos, Streaming ou Vídeos. O grupo preenche os sites e o nome; a lista pode ser editada antes de salvar. Como em qualquer regra com vários sites, o limite é um só para o grupo inteiro: 30 minutos de Streaming valem para a soma de todos os serviços. Como um domínio inclui seus subdomínios, o grupo Vídeos (youtube.com) também limita o YouTube Music.
+
+### Limitar só uma parte de um site
+
+Um site pode levar um caminho para limitar só aquela parte: `youtube.com/shorts`, `instagram.com/reels`, `instagram.com/reel`, `facebook.com/reel`. Assim os Shorts podem ter 15 minutos por dia enquanto o resto do YouTube segue outra regra. O grupo **Vídeos curtos** já inclui esses caminhos.
+
+- O caminho é comparado por partes inteiras: `youtube.com/shorts` pega `/shorts` e `/shorts/abc`, mas não `/shortsx`, `/watch` ou uma busca pela palavra "shorts"; `instagram.com/reel` (um Reel aberto) é diferente de `instagram.com/reels` (a aba de Reels). Use até 3 partes simples, sem `?` nem `#`.
+- `*` vale por uma parte inteira: `instagram.com/*/reels` pega a aba Reels de qualquer perfil. Use com cuidado, porque pega todos os perfis.
+- Uma regra do site inteiro continua valendo nas partes: o tempo nos Shorts conta também para uma regra de `youtube.com`.
+- A extensão percebe quando o YouTube e o Instagram mudam de página sem recarregar, como ao abrir um Short pela página inicial ou passar para o próximo. Reels que tocam dentro do feed, sem mudar o endereço, não são reconhecidos.
+- O arquivo hosts do Windows não entende caminhos: regras com caminho valem só pela extensão e não oferecem a pausa de 10 minutos. Uma regra que mistura sites inteiros e caminhos, como o grupo Vídeos curtos, também fica sem a pausa; a pausa de um site inteiro nunca libera uma regra com caminho.
+- A regra das 24 horas considera o caminho: trocar `youtube.com` por `youtube.com/shorts` libera o resto do site e por isso espera 24 horas; o contrário vale na hora. A regra das 24 horas continua valendo: criar ou apertar um grupo é imediato; tirar um site do grupo ou aumentar o tempo espera 24 horas.
 
 Escolha o modo:
 
