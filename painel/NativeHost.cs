@@ -61,7 +61,8 @@ namespace FocoLocal
                 try
                 {
                     var message = ParseSample(bytes);
-                    string host = message.active ? Engine.Normalize(message.domain) : "";
+                    // The target may carry up to three path segments (e.g. a Short id). Keep it in memory only: never log or persist it.
+                    string host = message.active ? Engine.Target(message.domain) : "";
                     DateTime now = DateTime.UtcNow;
                     double stamp = Engine.Stamp(now);
                     result = Store.With(state =>

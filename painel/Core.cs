@@ -98,6 +98,8 @@ namespace FocoLocal
             return (utc.ToUniversalTime() - Epoch).TotalSeconds;
         }
 
+        // A site may carry up to three path segments ("youtube.com/shorts"): the rule then
+        // covers only that part of the site. "*" stands for exactly one segment.
         public static string Normalize(string input)
         {
             string value = (input ?? "").Trim();
@@ -106,18 +108,64 @@ namespace FocoLocal
                 value = "https://" + value;
             if (!Uri.TryCreate(value, UriKind.Absolute, out uri)
                 || (uri.Scheme != "https" && uri.Scheme != "http")
-                || uri.UserInfo != "" || uri.AbsolutePath != "/"
-                || uri.Query != "" || uri.Fragment != "" || !uri.IsDefaultPort)
-                throw new Exception("Use um domínio sem caminho, por exemplo: youtube.com");
+                || uri.UserInfo != "" || uri.Query != "" || uri.Fragment != "" || !uri.IsDefaultPort)
+                throw new Exception("Use um domínio, com caminho opcional, por exemplo: youtube.com ou youtube.com/shorts");
             string host = new IdnMapping().GetAscii(uri.DnsSafeHost.TrimEnd('.')).ToLowerInvariant();
             if (host.Length > 253 || !Regex.IsMatch(host, @"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$"))
                 throw new Exception("Domínio inválido: " + input);
-            return host;
+            var segments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(segment => Uri.UnescapeDataString(segment).ToLowerInvariant()).ToArray();
+            if (segments.Length > 3 || (segments.Length > 0 && segments.Last() == "*")
+                || segments.Any(segment => segment != "*" && !Regex.IsMatch(segment, @"^[a-z0-9._@-]{1,100}$")))
+                throw new Exception("Caminho inválido: " + input + ". Use até 3 partes simples, como youtube.com/shorts.");
+            return segments.Length == 0 ? host : host + "/" + string.Join("/", segments);
         }
 
-        public static bool Match(string host, string domain)
+        // Browser samples: an unusual path falls back to the site instead of failing the sample.
+        public static string Target(string input)
         {
-            return host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
+            try
+            {
+                return Normalize(input);
+            }
+            catch
+            {
+                return Normalize(HostOf((input ?? "").Trim()));
+            }
+        }
+
+        public static bool HasPath(string entry)
+        {
+            return entry != null && entry.IndexOf('/') >= 0;
+        }
+
+        public static string HostOf(string entry)
+        {
+            int slash = entry.IndexOf('/');
+            return slash < 0 ? entry : entry.Substring(0, slash);
+        }
+
+        static string[] PathOf(string entry)
+        {
+            int slash = entry.IndexOf('/');
+            return slash < 0 ? new string[0] : entry.Substring(slash + 1).Split('/');
+        }
+
+        // Hosts include subdomains. Paths compare whole segments, never text prefixes,
+        // so "/reel" does not cover "/reels". An entry "*" matches one segment; a target "*"
+        // (only in rule comparisons) is covered only by another "*".
+        public static bool Match(string target, string entry)
+        {
+            string host = HostOf(target), domain = HostOf(entry);
+            if (host != domain && !host.EndsWith("." + domain, StringComparison.Ordinal))
+                return false;
+            string[] have = PathOf(target), want = PathOf(entry);
+            if (want.Length > have.Length)
+                return false;
+            for (int i = 0; i < want.Length; i++)
+                if (want[i] != "*" && want[i] != have[i])
+                    return false;
+            return true;
         }
 
         public static string[] PauseDomains(string[] domains)
@@ -142,7 +190,8 @@ namespace FocoLocal
         {
             double now = Stamp(utc);
             var p = LatestPause(s, r);
-            bool available = r.always && !r.archived
+            // A pause covers whole sites only; a path rule (youtube.com/shorts) stays blocked.
+            bool available = r.always && !r.archived && !r.domains.Any(HasPath)
                 && r.focusUntil <= now && now >= r.pauseSuppressedUntil
                 && p != null && !p.cancelled && !p.confirmationPending
                 && !p.cancelRequested && now < p.endsAt;
@@ -158,7 +207,7 @@ namespace FocoLocal
         {
             double now = Stamp(utc);
             var p = LatestPause(s, r);
-            return !r.archived && r.always && now >= r.pauseSuppressedUntil
+            return !r.archived && r.always && !r.domains.Any(HasPath) && now >= r.pauseSuppressedUntil
                 && p != null && !p.confirmationPending && !p.cancelRequested
                 && !p.cancelled && now >= p.startsAt && now < p.endsAt;
         }
@@ -167,6 +216,8 @@ namespace FocoLocal
         {
             if (r == null || r.archived || !r.always)
                 throw new Exception("A pausa é para regras ativas de bloqueio permanente.");
+            if (r.domains.Any(HasPath))
+                throw new Exception("A pausa vale só para sites inteiros. Regras com caminho, como youtube.com/shorts, não têm pausa.");
             if (r.focusUntil > Stamp(utc))
                 throw new Exception("Aguarde o fim da sessão de estudo antes de pedir uma pausa.");
             var last = LatestPause(s, r);
@@ -340,9 +391,11 @@ namespace FocoLocal
         {
             if (matchingCount == 0 || seconds <= 0)
                 return;
+            // Per-site totals keep only the host, never the path.
+            string site = HostOf(host);
             double recorded;
-            state.hostUsage.TryGetValue(host, out recorded);
-            state.hostUsage[host] = recorded + seconds;
+            state.hostUsage.TryGetValue(site, out recorded);
+            state.hostUsage[site] = recorded + seconds;
             state.monitoredSeconds += seconds;
         }
 
@@ -486,7 +539,7 @@ namespace FocoLocal
         public static readonly RuleGroup[] All =
         {
             new RuleGroup { name = "Redes sociais", domains = new[] { "instagram.com", "facebook.com", "x.com", "twitter.com", "threads.net", "reddit.com", "pinterest.com" } },
-            new RuleGroup { name = "Vídeos curtos", domains = new[] { "tiktok.com", "kwai.com" } },
+            new RuleGroup { name = "Vídeos curtos", domains = new[] { "tiktok.com", "kwai.com", "youtube.com/shorts", "instagram.com/reels", "instagram.com/reel", "instagram.com/*/reel", "facebook.com/reel", "facebook.com/reels" } },
             new RuleGroup { name = "Streaming", domains = new[] { "netflix.com", "primevideo.com", "disneyplus.com", "max.com", "hbomax.com", "paramountplus.com", "globoplay.globo.com", "crunchyroll.com", "twitch.tv" } },
             new RuleGroup { name = "Vídeos", domains = new[] { "youtube.com" } }
         };

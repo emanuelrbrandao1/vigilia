@@ -1,4 +1,4 @@
-import { hostname, matchingRule, matches, clockTime } from './rules.mjs';
+import { hostname, target as targetOf, matchingRule, matchesTarget, clockTime } from './rules.mjs';
 
 let target;
 let returned = false;
@@ -16,13 +16,17 @@ function setText(id, text) {
 }
 
 function selectRule(domain, rules, original) {
+  // Judge by the blocked address itself: a path rule (youtube.com/shorts) must not look free
+  // just because the rest of the site is.
+  const place = from || (domain ? 'https://' + domain : '');
+  const value = targetOf(place);
   const candidates = rules.filter(rule =>
-    domain && rule.domains.some(configured => matches(domain, configured))
+    value && rule.domains.some(configured => matchesTarget(value, configured))
   );
   const dailyRule = candidates.find(rule =>
     rule.blocked && rule.reason === 'Limite diário atingido'
   );
-  const rule = dailyRule || (domain && matchingRule('https://' + domain, rules)) || original;
+  const rule = dailyRule || (place && matchingRule(place, rules)) || original;
   return { rule, candidates };
 }
 

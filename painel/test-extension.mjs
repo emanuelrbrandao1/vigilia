@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaults, hostname, matchingRule, networkRules, failClosed, displayOrder, studySession, remaining } from './extensao/rules.mjs';
+import { defaults, hostname, target, matchesTarget, matchingRule, networkRules, failClosed, displayOrder, studySession, remaining } from './extensao/rules.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const rule = {id:'sample',name:'Example',domains:['example.com'],blocked:false,minutes:1,usedSeconds:0};
 test('fresh installations have no personal default blocks', () => {
@@ -41,7 +41,7 @@ for (const failFirstUpdate of [false, true]) test('foreground, quotas and discon
   const chrome={
     storage:{local:{get:async keys=>Object.fromEntries([].concat(keys).map(key=>[key,storage[key]])),set:async data=>Object.assign(storage,data)}},
     tabs:{get:async id=>({id,url,incognito}),query:async ()=>[{id:1,url,active:true,incognito}],update:async(id,data)=>{updates.push(data.url);url=data.url;},onActivated:events('activate'),onUpdated:events('updated'),onRemoved:events('removed')},
-    webNavigation:{onBeforeNavigate:events('beforeNavigate'),onErrorOccurred:events('navigationError')},
+    webNavigation:{onBeforeNavigate:events('beforeNavigate'),onHistoryStateUpdated:events('historyState'),onErrorOccurred:events('navigationError')},
     windows:{getLastFocused:async()=>({focused,id:1}),onFocusChanged:events('focus')},
     idle:{setDetectionInterval:()=>{},queryState:async()=>idle,onStateChanged:events('idle')},
     alarms:{create:async()=>{},onAlarm:events('alarm')},
@@ -71,6 +71,10 @@ for (const failFirstUpdate of [false, true]) test('foreground, quotas and discon
   incognito=false;url='chrome-error://chromewebdata/';listeners.navigationError({tabId:1,frameId:0,url:'https://example.com',error:'net::ERR_BLOCKED_BY_CLIENT'});await settle();assert.ok(updates.at(-1).includes('blocked.html?site=example.com&from='+encodeURIComponent('https://example.com')));assert.ok(updates.at(-1).endsWith('#sample'));
   const updateCount=updates.length;listeners.navigationError({tabId:1,frameId:2,url:'https://example.com',error:'net::ERR_BLOCKED_BY_CLIENT'});await settle();assert.equal(updates.length,updateCount);
   url='https://other.test';listeners.beforeNavigate({tabId:1,frameId:0,url:'https://example.com'});await settle();assert.equal(updates.length,updateCount);
+  // Opening a Short inside YouTube changes the address without a page load.
+  response={ok:true,rules:[rule,{...rule,id:'shorts',domains:['example.com/shorts'],blocked:true}]};url='https://example.com/watch';timer();await settle();timer();await settle();
+  assert.equal(sent.at(-1).domain,'example.com/watch');
+  listeners.historyState({tabId:1,frameId:0,url:'https://example.com/shorts/abc'});await settle();assert.ok(updates.at(-1).includes('#shorts'));
   response={ok:true,rules:[rule]};timer();await settle();assert.equal(rules.length,0);
   // A short outage keeps the last decisions: the allowed site stays allowed while reconnecting.
   offline=true;nativeDisconnect();await settle();assert.equal(rules.length,0);
@@ -91,7 +95,7 @@ async function startWorker(storage, clock) {
   const chrome={
     storage:{local:{get:async keys=>Object.fromEntries([].concat(keys).map(key=>[key,storage[key]])),set:async data=>Object.assign(storage,data)}},
     tabs:{get:async id=>({id,url:'https://example.com'}),query:async()=>[],update:async()=>{},onActivated:events,onUpdated:events,onRemoved:events},
-    webNavigation:{onBeforeNavigate:events,onErrorOccurred:events},
+    webNavigation:{onBeforeNavigate:events,onHistoryStateUpdated:events,onErrorOccurred:events},
     windows:{getLastFocused:async()=>({focused:false,id:1}),onFocusChanged:events},
     idle:{setDetectionInterval(){},queryState:async()=>'active',onStateChanged:events},
     alarms:{create:async()=>{},onAlarm:events},
@@ -161,4 +165,39 @@ test('blocked page returns to the exact page after a connection-only block', asy
     await module.evaluate();await refresh();
     assert.equal(replaced,expected);
   }
+});
+
+test('path rules match whole segments exactly like the panel', () => {
+  const cases = [
+    ['https://www.youtube.com/shorts/abc','youtube.com/shorts',true],['https://m.youtube.com/shorts','youtube.com/shorts',true],
+    ['https://www.youtube.com/watch?v=1','youtube.com/shorts',false],['https://www.youtube.com/shortsx','youtube.com/shorts',false],
+    ['https://www.youtube.com/','youtube.com/shorts',false],['https://www.youtube.com/results?search_query=shorts','youtube.com/shorts',false],
+    ['https://www.youtube.com/shorts/abc','youtube.com',true],['https://notyoutube.com/shorts','youtube.com/shorts',false],
+    ['https://www.instagram.com/reels/','instagram.com/reel',false],['https://www.instagram.com/reel/abc/','instagram.com/reel',true],
+    ['https://www.instagram.com/reels/abc/','instagram.com/reels',true],['https://www.instagram.com/p/abc/','instagram.com/reels',false],
+    ['https://www.instagram.com/direct/inbox/','instagram.com/reels',false],['https://www.instagram.com/someone/reels/','instagram.com/*/reels',true],
+    ['https://www.instagram.com/someone/','instagram.com/*/reels',false],['https://www.instagram.com/reels/','instagram.com/*/reels',false],
+    ['https://web.facebook.com/reel/123','facebook.com/reel',true],['https://www.facebook.com/watch','facebook.com/reel',false],
+    ['https://www.YouTube.com/SHORTS/Abc','youtube.com/shorts',true],['https://www.youtube.com/shorts%2Fabc','youtube.com/shorts',false]
+  ];
+  for (const [url, entry, expected] of cases) assert.equal(matchesTarget(target(url), entry), expected, url + ' vs ' + entry);
+  assert.equal(target('https://www.youtube.com/watch?v=abc#t=1'), 'www.youtube.com/watch');
+  assert.equal(target('https://www.youtube.com/a b/c'), 'www.youtube.com');
+  assert.equal(target('https://example.com/1/2/3/4/5'), 'example.com/1/2/3');
+  const shorts = {id:'s',domains:['youtube.com/shorts'],blocked:true}, site = {id:'y',domains:['youtube.com'],blocked:false};
+  assert.equal(matchingRule('https://www.youtube.com/shorts/x',[site,shorts]), shorts);
+  assert.equal(matchingRule('https://www.youtube.com/watch?v=x',[site,shorts]), site);
+});
+
+test('network rules block a path without blocking the rest of the site', () => {
+  const [path] = networkRules([{id:'s',domains:['youtube.com/shorts'],blocked:true}]);
+  const pattern = new RegExp(path.condition.regexFilter, 'i');
+  assert.equal(path.condition.urlFilter, undefined);
+  for (const url of ['https://www.youtube.com/shorts/abc','https://youtube.com/shorts','https://m.youtube.com/shorts?x=1']) assert.ok(pattern.test(url), url);
+  for (const url of ['https://www.youtube.com/watch?v=1','https://www.youtube.com/shortsx','https://notyoutube.com/shorts/a','https://www.youtube.com/results?q=/shorts/']) assert.ok(!pattern.test(url), url);
+  const [wild] = networkRules([{id:'w',domains:['instagram.com/*/reels'],blocked:true}]);
+  const wildcard = new RegExp(wild.condition.regexFilter, 'i');
+  assert.ok(wildcard.test('https://www.instagram.com/someone/reels/'));
+  assert.ok(!wildcard.test('https://www.instagram.com/a/b/reels/'));
+  assert.equal(networkRules([{id:'d',domains:['example.com'],blocked:true}])[0].condition.urlFilter, '||example.com^');
 });

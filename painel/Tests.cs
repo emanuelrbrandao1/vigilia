@@ -36,7 +36,10 @@ namespace FocoLocal
             {
                 "*.com",
                 "127.0.0.1",
-                "https://example.com/path",
+                "example.com/a/b/c/d",
+                "example.com/shorts?x=1",
+                "example.com/reels/*",
+                "example.com/a%20b",
                 "https://example.com?x=1",
                 "https://user@example.com",
                 "https://example.com:9999",
@@ -46,6 +49,66 @@ namespace FocoLocal
             )
                 Invalid(d);
             Check(Engine.Match("sub.example.com", "example.com") && !Engine.Match("notexample.com", "example.com"), "Subdomain boundary");
+            Check(Engine.Normalize("YouTube.com/Shorts/") == "youtube.com/shorts", "Path entry normalized");
+            Check(Engine.Normalize("https://www.instagram.com/*/reels") == "www.instagram.com/*/reels", "Single-segment wildcard kept");
+            Check(Engine.Target("www.youtube.com/watch") == "www.youtube.com/watch" && Engine.Target("www.youtube.com/a b") == "www.youtube.com", "Browser sample falls back to the site");
+            var pathCases = new[]
+            {
+                new { target = "www.youtube.com/shorts/abc", entry = "youtube.com/shorts", match = true },
+                new { target = "m.youtube.com/shorts", entry = "youtube.com/shorts", match = true },
+                new { target = "www.youtube.com/watch", entry = "youtube.com/shorts", match = false },
+                new { target = "www.youtube.com/shortsx", entry = "youtube.com/shorts", match = false },
+                new { target = "www.youtube.com", entry = "youtube.com/shorts", match = false },
+                new { target = "www.youtube.com/results", entry = "youtube.com/shorts", match = false },
+                new { target = "www.youtube.com/shorts/abc", entry = "youtube.com", match = true },
+                new { target = "notyoutube.com/shorts", entry = "youtube.com/shorts", match = false },
+                new { target = "www.instagram.com/reels", entry = "instagram.com/reel", match = false },
+                new { target = "www.instagram.com/reel/abc", entry = "instagram.com/reel", match = true },
+                new { target = "www.instagram.com/reels/abc", entry = "instagram.com/reels", match = true },
+                new { target = "www.instagram.com/p/abc", entry = "instagram.com/reels", match = false },
+                new { target = "www.instagram.com/direct/inbox", entry = "instagram.com/reels", match = false },
+                new { target = "www.instagram.com/someone/reels", entry = "instagram.com/*/reels", match = true },
+                new { target = "www.instagram.com/someone", entry = "instagram.com/*/reels", match = false },
+                new { target = "www.instagram.com/reels", entry = "instagram.com/*/reels", match = false },
+                new { target = "instagram.com/*/reels", entry = "instagram.com/abc/reels", match = false },
+                new { target = "instagram.com/*/reels", entry = "instagram.com/*/reels", match = true },
+                new { target = "web.facebook.com/reel/123", entry = "facebook.com/reel", match = true },
+                new { target = "www.facebook.com/watch", entry = "facebook.com/reel", match = false }
+            };
+            foreach (var item in pathCases)
+                Check(Engine.Match(item.target, item.entry) == item.match, "Path match " + item.target + " vs " + item.entry);
+            var shortsState = new State();
+            var wholeSite = new Rule { name = "Site", domains = new[] { "youtube.com" }, always = false, minutes = 150, start = 0, end = 0, days = 127 };
+            var shortsOnly = new Rule { name = "Shorts", domains = new[] { "youtube.com/shorts" }, always = false, minutes = 15, start = 0, end = 0, days = 127 };
+            shortsState.rules.Add(wholeSite);
+            shortsState.rules.Add(shortsOnly);
+            DateTime shortsUtc = new DateTime(2026, 11, 23, 15, 0, 0, DateTimeKind.Local).ToUniversalTime();
+            double shortsNow = Engine.Stamp(shortsUtc);
+            Engine.Charge(shortsState, "www.youtube.com/shorts/abc", shortsNow - 2, shortsNow, shortsUtc);
+            Engine.Charge(shortsState, "www.youtube.com/watch", shortsNow, shortsNow + 2, shortsUtc.AddSeconds(2));
+            Check(shortsState.usage[wholeSite.id] == 4 && shortsState.usage[shortsOnly.id] == 2, "Path rule counts only its part; the whole-site rule counts everything");
+            Check(shortsState.hostUsage.ContainsKey("www.youtube.com") && !shortsState.hostUsage.Keys.Any(Engine.HasPath), "Per-site totals never keep the path");
+            bool pathPauseRejected = false;
+            try
+            {
+                Engine.RequestPause(new State(), new Rule { name = "Shorts", domains = new[] { "youtube.com/shorts" } }, shortsUtc);
+            }
+            catch
+            {
+                pathPauseRejected = true;
+            }
+
+            Check(pathPauseRejected, "Path rules have no Windows pause");
+            var pausedState = new State();
+            var siteBlock = new Rule { name = "YouTube", domains = new[] { "youtube.com" }, always = true };
+            var shortsBlock = new Rule { name = "Shorts", domains = new[] { "youtube.com/shorts" }, always = true };
+            pausedState.rules.Add(siteBlock);
+            pausedState.rules.Add(shortsBlock);
+            Engine.RequestPause(pausedState, siteBlock, shortsUtc);
+            DateTime duringPause = shortsUtc.AddMinutes(31);
+            Check(Engine.Paused(pausedState, siteBlock, duringPause) && !Engine.Paused(pausedState, shortsBlock, duringPause)
+                && Engine.LivePause(pausedState, shortsBlock, duringPause) == null
+                && Engine.Reason(shortsBlock, pausedState, duringPause.ToLocalTime()) != "Permitido agora", "A whole-site pause never releases a path rule");
             var r = new Rule
             {
                 name = "Example",

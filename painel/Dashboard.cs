@@ -469,7 +469,7 @@ namespace FocoLocal
         {
             var r = grid.SelectedRows.Count == 0 ? null : grid.SelectedRows[0].Tag as Row;
             edit.Enabled = archive.Enabled = remove.Enabled = r != null;
-            pause.Enabled = r != null && !r.archived && r.always;
+            pause.Enabled = r != null && !r.archived && r.always && !r.domains.Any(Engine.HasPath);
             archive.Text = r != null && r.archived ? "Reativar" : "Arquivar";
             selection.Text = SelectionDescription(r);
         }

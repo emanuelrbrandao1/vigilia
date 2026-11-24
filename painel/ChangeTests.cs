@@ -630,6 +630,14 @@ namespace FocoLocal
             scenario.rules.Insert(0, new Rule { name = "Parent", domains = new[] { "example.org" }, always = false, minutes = 0, start = 0, end = 0 });
             scenario.rules.Add(new Rule { name = "Child block", domains = new[] { "sub.example.org" } });
             Check(!Engine.View(scenario, outside.AddMinutes(12)).rules.First().blocked, "A blocked child never blocks the whole parent domain");
+            var siteRule = new Rule { name = "YouTube", domains = new[] { "youtube.com" }, always = true };
+            var pathRule = Changes.Copy(siteRule);
+            pathRule.domains = new[] { "youtube.com/shorts" };
+            Check(Changes.Freer(siteRule, pathRule, utc), "Narrowing a site rule to a path frees the rest of the site and waits");
+            Check(!Changes.Freer(pathRule, siteRule, utc), "Widening a path rule to the whole site is immediate");
+            var reelRule = Changes.Copy(pathRule);
+            reelRule.domains = new[] { "instagram.com/reels" };
+            Check(Changes.Freer(pathRule, reelRule, utc), "Swapping one path for another waits");
             return count;
         }
     }

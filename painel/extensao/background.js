@@ -1,4 +1,4 @@
-import { defaults, hostname, matchingRule, networkRules, failClosed, OFFLINE_REASON } from './rules.mjs';
+import { defaults, hostname, target, matchingRule, networkRules, failClosed, OFFLINE_REASON } from './rules.mjs';
 
 const browser = /Edg\//.test(navigator.userAgent) ? 'Edge' : 'Chrome';
 const RECONNECT_DELAY_MS = 5000;
@@ -226,7 +226,7 @@ async function activeAllowedDomain() {
   if (!win.focused || idle !== 'active') return '';
   const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
   const rule = matchingRule(tab?.url, snapshot.rules);
-  return rule && !rule.blocked ? hostname(tab.url) : '';
+  return rule && !rule.blocked ? target(tab.url) : '';
 }
 
 async function tick() {
@@ -252,7 +252,9 @@ async function tick() {
 
 const runTick = () => void tick().catch(console.error);
 chrome.tabs.onActivated.addListener(runTick);
-chrome.tabs.onUpdated.addListener((_id, change) => {
+chrome.tabs.onUpdated.addListener((id, change) => {
+  // Sites like YouTube and Instagram change the address without loading a page.
+  if (change.url) void blockedNavigation({ tabId: id, frameId: 0, url: change.url }).catch(console.error);
   if (change.url || change.status === 'complete') runTick();
 });
 chrome.tabs.onRemoved.addListener(id => {
@@ -263,6 +265,9 @@ chrome.tabs.onRemoved.addListener(id => {
 // document before tabs.query sees it. The event retains the blocked URL.
 const navigationFilter = { url: [{ schemes: ['http', 'https'] }] };
 chrome.webNavigation.onBeforeNavigate.addListener(
+  details => void blockedNavigation(details).catch(console.error), navigationFilter
+);
+chrome.webNavigation.onHistoryStateUpdated.addListener(
   details => void blockedNavigation(details).catch(console.error), navigationFilter
 );
 chrome.webNavigation.onErrorOccurred.addListener(details => {

@@ -106,7 +106,7 @@ namespace FocoLocal
             Controls.Add(name);
             if (fresh)
                 CreateGroupSelector();
-            Controls.Add(Theme.Label("Sites · um domínio por linha, inclui subdomínios", 26, 184, 598, 24, 10, true));
+            Controls.Add(Theme.Label("Sites · um por linha (ex.: youtube.com ou youtube.com/shorts)", 26, 184, 598, 24, 10, true));
             domains = new TextBox
             {
                 Location = new Point(26, 213),

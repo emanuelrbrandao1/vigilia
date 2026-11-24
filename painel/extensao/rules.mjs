@@ -6,16 +6,51 @@ export function hostname(url) {
   catch { return ''; }
 }
 export function matches(host, domain) { return host === domain || host.endsWith('.' + domain); }
+const SEGMENT = /^[a-z0-9._@-]{1,100}$/;
+// Site plus up to three simple path segments, the same shape the panel accepts.
+// Anything unusual stops the path there, so a sample never carries raw URL text.
+export function target(url) {
+  try {
+    const u = new URL(url);
+    if (!['http:', 'https:'].includes(u.protocol)) return '';
+    const host = u.hostname.replace(/\.$/, '').toLowerCase();
+    const segments = [];
+    for (const raw of u.pathname.split('/').filter(Boolean)) {
+      let segment;
+      try { segment = decodeURIComponent(raw).toLowerCase(); } catch { break; }
+      if (segments.length === 3 || !SEGMENT.test(segment)) break;
+      segments.push(segment);
+    }
+    return segments.length ? host + '/' + segments.join('/') : host;
+  } catch { return ''; }
+}
+function split(entry) {
+  const slash = entry.indexOf('/');
+  return slash < 0 ? [entry, []] : [entry.slice(0, slash), entry.slice(slash + 1).split('/')];
+}
+// Mirrors Engine.Match: whole path segments only ("/reel" never covers "/reels"); '*' is one segment.
+export function matchesTarget(value, entry) {
+  const [host, have] = split(value), [domain, want] = split(entry);
+  if (!host || !matches(host, domain) || want.length > have.length) return false;
+  return want.every((segment, i) => segment === '*' || segment === have[i]);
+}
 export function matchingRule(url, rules) {
-  const host = hostname(url);
-  const matching = rules.filter(r => r.domains.some(d => matches(host, d)));
+  const value = target(url);
+  const matching = rules.filter(r => r.domains.some(d => matchesTarget(value, d)));
   return matching.find(r => r.blocked) || matching[0];
+}
+const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function networkCondition(entry) {
+  const [domain, path] = split(entry);
+  if (!path.length) return { urlFilter: '||' + domain + '^' };
+  const segments = path.map(segment => segment === '*' ? '[a-z0-9._@-]{1,100}' : escape(segment)).join('/');
+  return { regexFilter: '^https?://([^/?#]*\\.)?' + escape(domain) + '/' + segments + '([/?#]|$)', isUrlFilterCaseSensitive: false };
 }
 export function networkRules(rules) {
   let id = 1;
   return [...new Set(rules.filter(r => r.blocked).flatMap(r => r.domains))].sort().map(domain => ({
     id: id++, priority: 1, action: { type: 'block' },
-    condition: { urlFilter: '||' + domain + '^', resourceTypes: ['main_frame', 'sub_frame'] }
+    condition: { ...networkCondition(domain), resourceTypes: ['main_frame', 'sub_frame'] }
   }));
 }
 export const OFFLINE_REASON = 'Painel local desconectado';
