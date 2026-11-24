@@ -62,7 +62,7 @@ namespace FocoLocal
     {
         public Rule Result;
         TextBox name, domains;
-        ComboBox mode;
+        ComboBox mode, group;
         Label minuteLabel, windowLabel, daysLabel, explanation;
         NumericUpDown minutes;
         TimeInput start, end;
@@ -94,15 +94,18 @@ namespace FocoLocal
             var sub = Theme.Label("Restringir é imediato. Liberar mais acesso exige esperar 24 h.", 27, 66, 598, 25, 11, false);
             sub.ForeColor = Theme.Muted;
             Controls.Add(sub);
-            Controls.Add(Theme.Label("Nome da regra", 26, 110, 598, 24, 10, true));
+            bool fresh = r == null;
+            Controls.Add(Theme.Label("Nome da regra", 26, 110, fresh ? 300 : 598, 24, 10, true));
             name = new TextBox
             {
                 Location = new Point(26, 139),
-                Size = new Size(598, 30),
+                Size = new Size(fresh ? 310 : 598, 30),
                 Text = r == null ? "" : r.name,
                 MaxLength = 80
             };
             Controls.Add(name);
+            if (fresh)
+                CreateGroupSelector();
             Controls.Add(Theme.Label("Sites · um domínio por linha, inclui subdomínios", 26, 184, 598, 24, 10, true));
             domains = new TextBox
             {
@@ -113,6 +116,39 @@ namespace FocoLocal
                 Text = r == null ? "" : String.Join(Environment.NewLine, r.domains)
             };
             Controls.Add(domains);
+        }
+
+        // A ready-made group fills the sites with one shared limit; the list stays editable.
+        void CreateGroupSelector()
+        {
+            Controls.Add(Theme.Label("Começar de um grupo", 352, 110, 272, 24, 10, true));
+            group = new ComboBox
+            {
+                Location = new Point(352, 139),
+                Size = new Size(272, 32),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = 25,
+                AccessibleName = "Grupo pronto de sites"
+            };
+            group.Items.Add("Sites avulsos");
+            foreach (var preset in RuleGroups.All)
+                group.Items.Add(preset.name);
+            group.SelectedIndex = 0;
+            group.DrawItem += DrawModeItem;
+            group.SelectedIndexChanged += (s, e) => ApplyGroup();
+            Controls.Add(group);
+        }
+
+        void ApplyGroup()
+        {
+            if (group.SelectedIndex <= 0)
+                return;
+            var preset = RuleGroups.All[group.SelectedIndex - 1];
+            domains.Text = String.Join(Environment.NewLine, preset.domains);
+            string current = name.Text.Trim();
+            if (current.Length == 0 || RuleGroups.All.Any(g => g.name == current))
+                name.Text = preset.name;
         }
 
         void CreateModeSelector(Rule r)
@@ -212,9 +248,10 @@ namespace FocoLocal
         {
             using (var brush = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? Theme.Hover : Theme.Surface))
                 e.Graphics.FillRectangle(brush, e.Bounds);
-            int index = e.Index < 0 ? mode.SelectedIndex : e.Index;
+            var box = (ComboBox)sender;
+            int index = e.Index < 0 ? box.SelectedIndex : e.Index;
             if (index >= 0)
-                TextRenderer.DrawText(e.Graphics, mode.Items[index].ToString(), mode.Font, e.Bounds, Theme.Ink, TextFormatFlags.Left |
+                TextRenderer.DrawText(e.Graphics, box.Items[index].ToString(), box.Font, e.Bounds, Theme.Ink, TextFormatFlags.Left |
                     TextFormatFlags.VerticalCenter);
             e.DrawFocusRectangle();
         }

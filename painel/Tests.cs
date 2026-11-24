@@ -409,6 +409,13 @@ namespace FocoLocal
             Check(pruned.pauses.Count == 1 && pruned.held.Count == 2000, "Expired requests pruned without dropping held restoration lines");
             string browserPayload = Store.Json.Serialize(Engine.BrowserView(pausing, utc));
             Check(!browserPayload.Contains("archivedRules") && !browserPayload.Contains("streak") && !browserPayload.Contains("seen"), "Browser snapshot excludes private journal and archived rules");
+            foreach (var preset in RuleGroups.All)
+            {
+                Check(preset.domains.Length > 0 && preset.domains.All(d => Engine.Normalize(d) == d), "Group " + preset.name + " has valid domains");
+                Check(preset.domains.Distinct().Count() == preset.domains.Length, "Group " + preset.name + " has no duplicate domains");
+                Engine.Validate(new Rule { name = preset.name, domains = preset.domains.ToArray(), always = false, minutes = 30 });
+            }
+            Check(RuleGroups.All.Select(g => g.name).Distinct().Count() == RuleGroups.All.Length, "Group names are unique");
             checks += ChangeTests.Run();
             Console.WriteLine(checks + " checks passed.");
         }

@@ -952,6 +952,8 @@ namespace FocoLocal
                 case "--preview-work":
                     return new Editor(new Rule { name = "Pausa no trabalho", domains = new[] { "example.com" }, always = false, windowQuota
                         = true, minutes = 20, start = 750, end = 1110, days = 127 });
+                case "--preview-new":
+                    return new Editor(null);
                 case "--preview-focus":
                     return new FocusDialog(null);
                 default:

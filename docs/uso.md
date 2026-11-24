@@ -4,6 +4,8 @@
 
 Em **Nova regra**, informe um nome e um ou mais domínios, um por linha. Um domínio também inclui seus subdomínios. Endereços agrupados compartilham a mesma cota.
 
+Para começar mais rápido, use **Começar de um grupo** (só ao criar uma regra): Redes sociais, Vídeos curtos, Streaming ou Vídeos. O grupo preenche os sites e o nome; a lista pode ser editada antes de salvar. Como em qualquer regra com vários sites, o limite é um só para o grupo inteiro: 30 minutos de Streaming valem para a soma de todos os serviços. Como um domínio inclui seus subdomínios, o grupo Vídeos (youtube.com) também limita o YouTube Music. A regra das 24 horas continua valendo: criar ou apertar um grupo é imediato; tirar um site do grupo ou aumentar o tempo espera 24 horas.
+
 Escolha o modo:
 
 - **Bloquear sempre pela extensão:** impede acesso até uma pausa válida.

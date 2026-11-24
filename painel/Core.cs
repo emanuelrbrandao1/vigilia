@@ -473,6 +473,25 @@ namespace FocoLocal
         }
     }
 
+    public class RuleGroup
+    {
+        public string name;
+        public string[] domains;
+    }
+
+    // Starting points for one shared limit, like the categories on a phone.
+    // The editor copies the list, and the user can change it before saving.
+    public static class RuleGroups
+    {
+        public static readonly RuleGroup[] All =
+        {
+            new RuleGroup { name = "Redes sociais", domains = new[] { "instagram.com", "facebook.com", "x.com", "twitter.com", "threads.net", "reddit.com", "pinterest.com" } },
+            new RuleGroup { name = "Vídeos curtos", domains = new[] { "tiktok.com", "kwai.com" } },
+            new RuleGroup { name = "Streaming", domains = new[] { "netflix.com", "primevideo.com", "disneyplus.com", "max.com", "hbomax.com", "paramountplus.com", "globoplay.globo.com", "crunchyroll.com", "twitch.tv" } },
+            new RuleGroup { name = "Vídeos", domains = new[] { "youtube.com" } }
+        };
+    }
+
     public static class Streak
     {
         public const int NoUse = 0, WithinPause = 1, OutsidePause = 2, LegacyUnknown = 3, Untracked = -1;
