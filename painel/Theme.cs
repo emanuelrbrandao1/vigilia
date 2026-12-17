@@ -48,6 +48,39 @@ namespace FocoLocal
             };
         }
 
+        // One option of a small group (a ready-made duration, an answer). The chosen one is white.
+        public static ActionButton Option(string text, int x, int y, int w)
+        {
+            var option = (ActionButton)Button(text, x, y, w, false);
+            option.Glyph = "";
+            option.AccessibleRole = AccessibleRole.RadioButton;
+            return option;
+        }
+
+        public static void Choose(ActionButton option, bool chosen)
+        {
+            option.Active = chosen;
+            option.AccessibleDescription = chosen ? "Selecionado" : "Não selecionado";
+        }
+
+        // Independent on/off choice, like a day of the week. White while on.
+        public static ToggleButton Toggle(string text, int x, int y, int w, int h, bool on)
+        {
+            return new ToggleButton
+            {
+                Text = text,
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Paper,
+                ForeColor = Ink,
+                Cursor = Cursors.Hand,
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                AccessibleName = text,
+                Checked = on
+            };
+        }
+
         static string ButtonGlyph(string text)
         {
             if (text.Contains("Adicionar") || text.Contains("Nova regra")) return "add";
@@ -152,9 +185,34 @@ namespace FocoLocal
 
     public class ActionButton : Button
     {
-        public bool Primary, Active;
+        public bool Primary;
         public string Glyph = "";
-        bool hover, pressed;
+        bool hover, pressed, active;
+        // Marks the current choice. It is painted like a primary button, so it stands out at a glance.
+        public bool Active
+        {
+            get
+            {
+                return active;
+            }
+
+            set
+            {
+                if (active == value)
+                    return;
+                active = value;
+                Invalidate();
+            }
+        }
+
+        bool Filled
+        {
+            get
+            {
+                return Primary || active;
+            }
+        }
+
         public ActionButton()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -205,13 +263,13 @@ namespace FocoLocal
         Color FillColor()
         {
             if (!Enabled) return Theme.Paper;
-            if (Primary)
+            if (Filled)
             {
                 if (pressed) return Color.FromArgb(196, 197, 201);
                 return hover ? Color.White : Theme.Ink;
             }
             if (pressed) return Theme.Line;
-            return hover || Active ? Theme.Hover : Theme.Surface;
+            return hover ? Theme.Hover : Theme.Surface;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -223,13 +281,13 @@ namespace FocoLocal
             Color fill = FillColor();
             using (var path = Artwork.Rounded(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 6 * scale))
             using (var brush = new SolidBrush(fill))
-            using (var pen = new Pen(Primary && Enabled ? fill : Active ? Theme.Muted : Theme.Line))
+            using (var pen = new Pen(Filled && Enabled ? fill : Active ? Theme.Muted : Theme.Line))
             {
                 g.FillPath(brush, path);
                 g.DrawPath(pen, path);
             }
 
-            Color ink = !Enabled ? Color.FromArgb(119, 122, 132) : Primary ? Theme.Paper : Theme.Ink;
+            Color ink = !Enabled ? Color.FromArgb(119, 122, 132) : Filled ? Theme.Paper : Theme.Ink;
             int icon = Glyph == "" ? 0 : (int)(17 * scale), gap = icon == 0 ? 0 : (int)(8 * scale);
             Size text = TextRenderer.MeasureText(Text, Font);
             int left = Math.Max((int)(10 * scale), (Width - text.Width - icon - gap) / 2);
@@ -241,8 +299,62 @@ namespace FocoLocal
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (Focused && ShowFocusCues)
                 using (var focus = Artwork.Rounded(new RectangleF(3.5f, 3.5f, Width - 8, Height - 8), 4 * scale))
-                using (var pen = new Pen(Primary ? Theme.Paper : Theme.Ink))
+                using (var pen = new Pen(Filled ? Theme.Paper : Theme.Ink))
                     g.DrawPath(pen, focus);
+        }
+    }
+
+    // Checked list where each chosen line is white, instead of a small box on every line.
+    public class ChoiceList : CheckedListBox
+    {
+        public ChoiceList()
+        {
+            CheckOnClick = true;
+            BorderStyle = BorderStyle.FixedSingle;
+            IntegralHeight = false;
+        }
+
+        public override int ItemHeight
+        {
+            get
+            {
+                return Font.Height + 10;
+            }
+
+            set
+            {
+            }
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count)
+                return;
+            bool chosen = GetItemChecked(e.Index);
+            float scale = e.Graphics.DpiX / 96f;
+            using (var back = new SolidBrush(Theme.Surface))
+                e.Graphics.FillRectangle(back, e.Bounds);
+            var state = e.Graphics.Save();
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var shape = Artwork.Rounded(new RectangleF(e.Bounds.X + 3 * scale, e.Bounds.Y + scale, e.Bounds.Width - 6 * scale,
+                e.Bounds.Height - 2 * scale), 5 * scale))
+            {
+                if (chosen)
+                    using (var fill = new SolidBrush(Theme.Ink))
+                        e.Graphics.FillPath(fill, shape);
+                if ((e.State & DrawItemState.Focus) != 0 && (e.State & DrawItemState.NoFocusRect) == 0)
+                    using (var pen = new Pen(Theme.Muted))
+                        e.Graphics.DrawPath(pen, shape);
+            }
+
+            e.Graphics.Restore(state);
+            int pad = (int)(12 * scale), icon = (int)(14 * scale);
+            if (chosen)
+                Artwork.Glyph(e.Graphics, "save", new RectangleF(e.Bounds.X + pad, e.Bounds.Y + (e.Bounds.Height - icon) / 2, icon, icon), Theme.Paper);
+            int left = pad + icon + (int)(8 * scale);
+            TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, new Rectangle(e.Bounds.X + left, e.Bounds.Y,
+                e.Bounds.Width - left - pad, e.Bounds.Height), chosen ? Theme.Paper : Theme.Ink, TextFormatFlags.Left |
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 

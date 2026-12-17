@@ -20,20 +20,8 @@ namespace FocoLocal
             Theme.Prepare(this);
             Controls.Add(Theme.Label("Como foi o uso de hoje?", 26, 20, 548, 38, 21, false));
             Controls.Add(Theme.Label("Considere os apps com bloqueio permanente, inclusive no celular.", 26, 69, 548, 35, 10, false));
-            var within = new RadioButton
-            {
-                Text = "Cinza · usei apenas dentro da pausa permitida de 10 min",
-                Location = new Point(26, 112),
-                Size = new Size(548, 32),
-                ForeColor = Theme.Ink
-            };
-            var outside = new RadioButton
-            {
-                Text = "Vermelho · passei de 10 min ou usei fora da pausa permitida",
-                Location = new Point(26, 151),
-                Size = new Size(548, 32),
-                ForeColor = Theme.Ink
-            };
+            var within = Theme.Option("Cinza · usei apenas dentro da pausa permitida de 10 min", 26, 104, 548);
+            var outside = Theme.Option("Vermelho · passei de 10 min ou usei fora da pausa permitida", 26, 150, 548);
             Controls.Add(within);
             Controls.Add(outside);
             Controls.Add(Theme.Label("Sem uso, o dia fica verde automaticamente. Qualquer uso reinicia a\nsequência de dias sem" +
@@ -44,11 +32,17 @@ namespace FocoLocal
             var cancel = Theme.Button("Cancelar", 220, 275, 138, false);
             Controls.Add(save);
             Controls.Add(cancel);
-            within.CheckedChanged += (s, e) => save.Enabled = within.Checked || outside.Checked;
-            outside.CheckedChanged += (s, e) => save.Enabled = within.Checked || outside.Checked;
+            Action<bool> choose = insidePause =>
+            {
+                Theme.Choose(within, insidePause);
+                Theme.Choose(outside, !insidePause);
+                save.Enabled = true;
+            };
+            within.Click += (s, e) => choose(true);
+            outside.Click += (s, e) => choose(false);
             save.Click += (s, e) =>
             {
-                WithinPause = within.Checked;
+                WithinPause = within.Active;
                 DialogResult = DialogResult.OK;
                 Close();
             };
@@ -66,7 +60,7 @@ namespace FocoLocal
         Label minuteLabel, windowLabel, daysLabel, explanation;
         NumericUpDown minutes;
         TimeInput start, end;
-        CheckedListBox days;
+        readonly ToggleButton[] days = new ToggleButton[7];
         string id;
         bool presetApplied;
         Rule originalRule;
@@ -198,16 +192,6 @@ namespace FocoLocal
         {
             daysLabel = Theme.Label("Dias permitidos", 26, 494, 598, 24, 10, true);
             Controls.Add(daysLabel);
-            days = new CheckedListBox
-            {
-                Location = new Point(26, 525),
-                Size = new Size(598, 28),
-                MultiColumn = true,
-                ColumnWidth = 82,
-                CheckOnClick = true,
-                BorderStyle = BorderStyle.None,
-                BackColor = Theme.Paper
-            };
             string[] labels =
             {
                 "Dom",
@@ -219,8 +203,10 @@ namespace FocoLocal
                 "Sáb"
             };
             for (int i = 0; i < 7; i++)
-                days.Items.Add(labels[i], r == null || (r.days & (1 << i)) != 0);
-            Controls.Add(days);
+            {
+                days[i] = Theme.Toggle(labels[i], 26 + i * 86, 523, 80, 34, r == null || (r.days & (1 << i)) != 0);
+                Controls.Add(days[i]);
+            }
         }
 
         void CreateEditorActions(Rule r)
@@ -258,7 +244,9 @@ namespace FocoLocal
 
         void UpdateModeDescription()
         {
-            minutes.Enabled = start.Enabled = end.Enabled = days.Enabled = mode.SelectedIndex != 0;
+            minutes.Enabled = start.Enabled = end.Enabled = mode.SelectedIndex != 0;
+            foreach (var day in days)
+                day.Enabled = mode.SelectedIndex != 0;
             minuteLabel.Text = mode.SelectedIndex == 3 ? "Minutos disponíveis nessa faixa" : "Minutos por dia (0 = sem limite)";
             windowLabel.Text = mode.SelectedIndex == 2 ? "Horário bloqueado" : mode.SelectedIndex == 3 ?
                 "Faixa em que a cota será aplicada" : "Horário permitido";
@@ -309,7 +297,7 @@ namespace FocoLocal
             {
                 int mask = 0;
                 for (int i = 0; i < 7; i++)
-                    if (days.GetItemChecked(i))
+                    if (days[i].Checked)
                         mask |= 1 << i;
                 Result = new Rule
                 {
