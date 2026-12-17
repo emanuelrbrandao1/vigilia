@@ -24,6 +24,8 @@ Escolha o modo:
 - **Bloquear durante uma faixa de horário:** bloqueia na faixa selecionada. Fora dela, uma cota diária adicional ainda pode valer.
 - **Cota de minutos na faixa · livre fora dela:** limita os minutos apenas naquela faixa. Fora dela e nos dias não selecionados, o uso é livre.
 
+Nas telas do painel, o que está escolhido fica branco: os dias da semana da regra, os prazos prontos, os sites marcados e o filtro **Ver arquivadas**.
+
 Horários iguais significam o dia inteiro. Numa faixa de 22h a 6h, o dia selecionado é o de início. O consumo dessa faixa não reinicia à meia-noite. O valor zero significa ausência de cota diária nos modos que o aceitam.
 
 O painel pode ficar fechado. A extensão precisa permanecer conectada ao conector para receber regras novas. Se a conexão cair por pouco tempo (o navegador reinicia a extensão em segundo plano ou o arquivo de dados fica ocupado por alguns segundos), ela mantém por até 90 segundos as últimas decisões recebidas: o que estava bloqueado continua bloqueado e o que estava liberado continua liberado, enquanto reconecta. Nesse intervalo o uso não é contado. Essa tolerância vale uma vez a cada 10 minutos: outra queda nesse período bloqueia na hora. Depois de 90 segundos sem o painel, todos os sites configurados ficam bloqueados até reconectar.
@@ -62,6 +64,17 @@ Em **Sessão de estudo**, selecione os sites e a duração. O prazo continua cor
 
 Enquanto a sessão está ativa, ela aparece no cabeçalho do painel ("Sessão de estudo até HH:mm · faltam …"), no botão ("Estudo até HH:mm"), no título da janela, no topo do popup da extensão e na página de bloqueio, que informa quando a sessão termina. Os sites incluídos mostram o motivo "Sessão de estudo até …".
 
+## Restrições temporárias
+
+Em **Restrição temporária**, marque os sites das suas regras ou digite outros, escolha 1 dia, 3 dias, 1 semana ou um prazo próprio (de 1 hora a 90 dias) e, se quiser, escreva o motivo, que vira o nome da restrição. O prazo pronto escolhido fica branco; se você digitar outro número, só fica branco o que corresponder a ele. Os sites ficam bloqueados o tempo todo até a data mostrada.
+
+- **Termina sozinha.** Ao vencer, a restrição é removida, mesmo com o painel fechado. As outras regras do site não são alteradas e voltam a decidir o acesso.
+- **Vale por cima das outras regras.** Cotas, horários e pausas não liberam o site durante o prazo, e não é possível pedir uma pausa para ele. Se o site fizer parte de um bloqueio permanente com vários sites, o grupo inteiro fica sem pausa enquanto a restrição durar. Uma pausa já confirmada antes da restrição não libera a extensão, mas ainda pode abrir o hosts no horário marcado; cancele-a na tela de pausa.
+- **Não desliga na hora.** **Pedir fim** segue a mesma espera de 24 horas das outras liberações. Se a restrição terminar antes disso, não há pedido antecipado.
+- **Pode ser prolongada.** Com a restrição selecionada, **Prolongar** soma tempo ao fim atual e nunca encurta. Prolongar cancela um pedido de fim em espera.
+
+Enquanto vale, ela aparece no topo da lista, com o tempo que falta, e a página de bloqueio informa quando termina. O prazo usa o relógio do Windows e vale para os navegadores com a extensão conectada.
+
 ## Pausas de bloqueios permanentes
 
 Um pedido espera 30 minutos e libera 10 minutos de relógio, mesmo sem navegação. Um novo pedido para o mesmo site/grupo fica disponível 24 horas após o início previsto da liberação anterior. X e Twitter compartilham esse prazo. Grupos independentes têm prazos independentes.
@@ -90,6 +103,6 @@ Passe o mouse sobre um dia para ver sua data e classificação. Hoje tem uma bor
 
 ## Arquivos locais
 
-`painel/dados.json` contém regras, consumo e acompanhamento. Para combinar cotas sem duplicar minutos, a versão 8 do formato também registra os segundos por domínio/subdomínio acompanhado no dia atual, sem caminhos de páginas. Esses totais reiniciam à meia-noite local. `dados.anterior.json` mantém uma versão anterior. Backups adicionais são criados ao atualizar. O manifesto `painel/native-host.json` é gerado pela compilação e contém o caminho local do conector.
+`painel/dados.json` contém regras, consumo e acompanhamento. Para combinar cotas sem duplicar minutos, o formato (desde a versão 8) também registra os segundos por domínio/subdomínio acompanhado no dia atual, sem caminhos de páginas. Esses totais reiniciam à meia-noite local. A versão 9 acrescenta o fim das restrições temporárias, e programas anteriores recusam esse arquivo em vez de perder a data. `dados.anterior.json` mantém uma versão anterior. Backups adicionais são criados ao atualizar. O manifesto `painel/native-host.json` é gerado pela compilação e contém o caminho local do conector.
 
 O aplicativo de hosts guarda backups em `backups/` e operações em `operacoes/`. Esses arquivos estão no `.gitignore` e não devem ser publicados. Não adicione capturas de tela com dados pessoais ao repositório.

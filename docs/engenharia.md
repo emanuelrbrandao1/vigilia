@@ -32,6 +32,18 @@ O bloqueio de rede e o encaminhamento visual são separados. Se a navegação fa
 | Teste de navegador exigia pelo menos um bloqueio | Instalação válida sem regras era tratada como erro | Verificação da conexão e correspondência com as regras, inclusive lista vazia |
 | Espera assíncrona do teste de navegador podia terminar com resultado falso | O teste podia passar sem confirmar conexão | Consulta assíncrona explícita, repetida até confirmação, seguida de assertiva |
 
+## Restrições temporárias (16/12/2026)
+
+Uma restrição temporária é uma regra própria, com `temporaryUntil`, e não um estado dentro das regras existentes. Assim, criar ou terminar uma restrição não altera cotas, horários nem histórico das outras regras do site, e a interseção de permissões já garante o bloqueio.
+
+- **Vencimento:** `Changes.ApplyDue` remove a regra vencida a cada leitura dos dados. Como o conector lê os dados a cada amostra, ela termina com o painel fechado.
+- **Espera de 24 horas:** o fim antecipado usa a mesma fila das outras flexibilizações. Prolongar só soma ao fim atual.
+- **Pausas:** `Engine.TemporaryFor` impede pedir, confirmar ou usar uma pausa de qualquer regra que inclua um site restrito. Num grupo, isso vale para o grupo inteiro, para não abrir o hosts do site restrito.
+- **Formato dos dados:** passou para a versão 9. Um programa anterior ignoraria a data de fim e manteria o bloqueio para sempre, por isso ele precisa recusar o arquivo.
+- **Limites conhecidos:** o prazo usa o relógio do Windows, e uma pausa confirmada antes da restrição ainda pode abrir o hosts no horário marcado, sem liberar a extensão.
+
+Na interface, `ActionButton.Active` pinta a opção atual como um botão principal. Nos prazos prontos, o destaque é calculado a partir do valor do campo, e não do último clique, para os dois nunca discordarem.
+
 ## Verificação
 
 Os comandos estão no README. A revisão executou 202 verificações C#, sete cenários da extensão, integração com conectores em diretórios temporários e testes PowerShell em hosts fictício. Também compilou uma cópia limpa dos arquivos-fonte, sem dados pessoais, registro do conector ou instalação do serviço.
