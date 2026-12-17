@@ -40,10 +40,11 @@ export function matchingRule(url, rules) {
   return matching.find(r => r.blocked) || matching[0];
 }
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Chrome rejects the whole rule update if one regex passes its memory limit, so no {1,100} here.
 function networkCondition(entry) {
   const [domain, path] = split(entry);
   if (!path.length) return { urlFilter: '||' + domain + '^' };
-  const segments = path.map(segment => segment === '*' ? '[a-z0-9._@-]{1,100}' : escape(segment)).join('/');
+  const segments = path.map(segment => segment === '*' ? '[^/?#]+' : escape(segment)).join('/');
   return { regexFilter: '^https?://([^/?#]*\\.)?' + escape(domain) + '/' + segments + '([/?#]|$)', isUrlFilterCaseSensitive: false };
 }
 export function networkRules(rules) {
