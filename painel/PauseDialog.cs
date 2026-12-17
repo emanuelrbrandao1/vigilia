@@ -276,12 +276,11 @@ namespace FocoLocal
             bool retry = p != null && p.confirmationPending && !p.cancelled && !p.cancelRequested;
             request.Text = retry ? "Confirmar pedido salvo" : "Solicitar pausa";
             request.Enabled = !busy && connected && !r.archived && r.always && (retry || p == null || now >= p.nextAt) && r.focusUntil <=
-                now;
+                now && Engine.TemporaryFor(s, r, DateTime.UtcNow) == null;
             cancel.Enabled = !busy && p != null && !p.cancelled && (p.confirmationPending || p.cancelRequested || now < p.endsAt);
             install.Visible = !connected;
             status.Text = RuleStatus(s,r,now);
-            if (r.always && !r.archived && r.focusUntil <= now && now >= r.pauseSuppressedUntil && p != null && !p.cancelled &&
-                !p.confirmationPending && !p.cancelRequested && now < p.endsAt)
+            if (Engine.LivePause(s, r, DateTime.UtcNow) != null)
                 status.Text = (now < p.startsAt ? "Espera · faltam " + Countdown(p.startsAt - now) : "Acesso liberado · restam " +
                     Countdown(p.endsAt - now)) + "\n" + Engine.PauseStatus(s, r, DateTime.UtcNow);
             return true;

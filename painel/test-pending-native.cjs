@@ -16,10 +16,18 @@ async function run(data){
  const pending={ruleId:'test',kind:'archive',requestedAt:now-86401,executeAt:now-1};
  const expired={version:4,rules:[rule],pendingChanges:[pending]};
  const result=await run(expired);assert.equal(result.rules.length,0);assert.equal(Object.hasOwn(result,'archivedRules'),false);
- const saved=JSON.parse(fs.readFileSync(path.join(root,'dados.json'),'utf8'));assert.equal(saved.version,8);assert.equal(saved.pendingChanges.length,0);assert.equal(saved.rules[0].archived,true);
+ const saved=JSON.parse(fs.readFileSync(path.join(root,'dados.json'),'utf8'));assert.equal(saved.version,9);assert.equal(saved.pendingChanges.length,0);assert.equal(saved.rules[0].archived,true);
  const restored=await run(saved);assert.equal(restored.rules.length,0);
  const future={version:4,rules:[rule],pendingChanges:[{...pending,executeAt:now+86400}]};
  const waiting=await run(future);assert.equal(waiting.rules.length,1);assert.equal(waiting.rules[0].blocked,true);assert.ok(waiting.rules[0].changeStatus.includes('Arquivar'));
  const kept=JSON.parse(fs.readFileSync(path.join(root,'dados.json'),'utf8'));assert.equal(kept.pendingChanges.length,1);
- console.log('PASS: overdue pending change applied before native snapshot, persisted v8, restart stable, future pending stays blocked');
+ // The connector alone ends a temporary restriction: the panel can stay closed.
+ const free={...rule,id:'free',always:false,minutes:0},temporary={...rule,id:'temporary',name:'Temporary'};
+ const read=()=>JSON.parse(fs.readFileSync(path.join(root,'dados.json'),'utf8'));
+ const running=await run({version:8,rules:[free,{...temporary,temporaryUntil:now+3600}],pendingChanges:[]});
+ assert.equal(running.rules.length,2);assert.equal(running.rules[0].id,'temporary');assert.ok(running.rules.every(item=>item.blocked));
+ assert.equal(read().version,9);assert.ok(read().rules[1].temporaryUntil>now);
+ const ended=await run({version:9,rules:[free,{...temporary,temporaryUntil:now-1}],pendingChanges:[]});
+ assert.deepEqual(ended.rules.map(item=>[item.id,item.blocked]),[['free',false]]);assert.equal(read().rules.length,1);
+ console.log('PASS: overdue pending change applied before native snapshot, persisted v9, restart stable, future pending stays blocked, temporary restriction ends by itself');
 })().catch(error=>{console.error(error);process.exitCode=1;});

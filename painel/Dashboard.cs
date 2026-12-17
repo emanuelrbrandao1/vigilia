@@ -16,7 +16,7 @@ namespace FocoLocal
         Snapshot snapshot;
         ToggleButton showArchived;
         TextBox search;
-        Button archive, edit, remove, pause, pending, add, study, setup, permanent;
+        Button archive, edit, remove, pause, pending, add, study, temporary, setup, permanent;
         bool reloading;
         ToolTip tips = new ToolTip();
         StreakControl streak;
@@ -290,23 +290,25 @@ namespace FocoLocal
                 Margin = Padding.Empty
             };
             layout.Controls.Add(actions, 0, 5);
-            edit = Theme.Button("Editar", 0, 0, 110, false);
-            archive = Theme.Button("Arquivar", 0, 0, 134, false);
-            pause = Theme.Button("Pedir pausa", 0, 0, 168, false);
-            study = Theme.Button("Sessão de estudo", 0, 0, 202, true);
-            remove = Theme.Button("Excluir", 0, 0, 112, false);
+            edit = Theme.Button("Editar", 0, 0, 124, false);
+            archive = Theme.Button("Arquivar", 0, 0, 126, false);
+            pause = Theme.Button("Pedir pausa", 0, 0, 144, false);
+            study = Theme.Button("Sessão de estudo", 0, 0, 184, true);
+            temporary = Theme.Button("Restrição temporária", 0, 0, 204, true);
+            remove = Theme.Button("Excluir", 0, 0, 118, false);
             foreach (var b in new[]
             {
                 edit,
                 archive,
                 pause,
                 study,
+                temporary,
                 remove
             }
 
             )
             {
-                b.Margin = new Padding(0, 0, 12, 0);
+                b.Margin = new Padding(0, 0, 8, 0);
                 actions.Controls.Add(b);
             }
         }
@@ -345,6 +347,8 @@ namespace FocoLocal
             tips.SetToolTip(pending, "Revisar ou cancelar mudanças que aguardam 24 horas.");
             tips.SetToolTip(archive, "Desativa a regra após a espera, mantendo a configuração.");
             tips.SetToolTip(study, "Bloqueie sites por um período de estudo.");
+            tips.SetToolTip(temporary, "Fique sem um site por 24 horas, 3 dias, 1 semana ou o prazo que escolher.\n" +
+                "No fim, a restrição sai sozinha.");
         }
 
         void WireEvents()
@@ -389,6 +393,7 @@ namespace FocoLocal
                     dialog.ShowDialog(this);
                 Reload();
             };
+            temporary.Click += (s, e) => OpenTemporary(null);
             setup.Click += (s, e) =>
             {
                 using (var dialog = new Setup())
@@ -468,8 +473,13 @@ namespace FocoLocal
         void UpdateSelection()
         {
             var r = grid.SelectedRows.Count == 0 ? null : grid.SelectedRows[0].Tag as Row;
-            edit.Enabled = archive.Enabled = remove.Enabled = r != null;
-            pause.Enabled = r != null && !r.archived && r.always && !r.domains.Any(Engine.HasPath);
+            bool isTemporary = r != null && r.temporaryUntil > 0;
+            edit.Enabled = r != null;
+            remove.Enabled = r != null && (!isTemporary || Changes.CanEndEarly(r.temporaryUntil, DateTime.UtcNow));
+            archive.Enabled = r != null && !isTemporary;
+            pause.Enabled = r != null && !r.archived && r.always && !isTemporary && !r.domains.Any(Engine.HasPath);
+            edit.Text = isTemporary ? "Prolongar" : "Editar";
+            remove.Text = isTemporary ? "Pedir fim" : "Excluir";
             archive.Text = r != null && r.archived ? "Reativar" : "Arquivar";
             selection.Text = SelectionDescription(r);
         }
@@ -482,6 +492,9 @@ namespace FocoLocal
             string detail;
             if (!String.IsNullOrEmpty(rule.changeStatus))
                 detail = rule.changeStatus;
+            else if (rule.temporaryUntil > 0)
+                detail = "Termina sozinha em " + Engine.LocalTime(rule.temporaryUntil) + (Changes.CanEndEarly(rule.temporaryUntil, DateTime.UtcNow) ?
+                    ". Pedir o fim antes disso espera 24 horas." : ". Não dá para encerrar antes do prazo.");
             else if (rule.archived)
                 detail = "Arquivada. A configuração está preservada.";
             else if (rule.always)
@@ -660,7 +673,12 @@ namespace FocoLocal
                 string usage = r.windowQuota ? Duration(r.windowUsedSeconds) + " / " + r.minutes + " min\nCota da faixa" :
                     Duration(r.usedSeconds) + (r.minutes > 0 && !r.always ? " / " + r.minutes + " min" : "");
                 string status = r.reason;
-                if (r.always && !r.archived && r.pauseStatus != null && !r.pauseStatus.StartsWith("Pausa disponível"))
+                if (r.temporaryUntil > 0)
+                {
+                    when = "Restrição temporária\nTermina em " + Engine.LocalTime(r.temporaryUntil);
+                    status = "Bloqueado\nFaltam " + Engine.TimeLeft(r.temporaryUntil - now);
+                }
+                else if (r.always && !r.archived && r.pauseStatus != null && !r.pauseStatus.StartsWith("Pausa disponível"))
                     status = r.pauseStatus;
                 if (r.pauseEndsAt > now)
                 {
@@ -802,6 +820,19 @@ namespace FocoLocal
             }
 
             Rule existing = fresh ? null : Store.With(s => s.rules.FirstOrDefault(r => r.id == id), false);
+            if (!fresh && existing == null)
+            {
+                // A temporary restriction may have ended since the list was drawn.
+                Reload();
+                return;
+            }
+
+            if (existing != null && existing.temporaryUntil > 0)
+            {
+                OpenTemporary(existing);
+                return;
+            }
+
             using (var editor = new Editor(existing))
                 if (editor.ShowDialog(this) == DialogResult.OK)
                 {
@@ -816,6 +847,21 @@ namespace FocoLocal
                         MessageBox.Show(this, e.Message, "Não foi possível salvar");
                     }
                 }
+        }
+
+        // Without a rule, starts a restriction; with one, only adds time to it.
+        void OpenTemporary(Rule running)
+        {
+            try
+            {
+                using (var dialog = new TemporaryDialog(running, SelectedId()))
+                    dialog.ShowDialog(this);
+                Reload();
+            }
+            catch (Exception e)
+            {
+                MessageBox.Show(this, e.Message, "Não foi possível abrir");
+            }
         }
 
         void Changed(PendingChange pending)
@@ -841,7 +887,10 @@ namespace FocoLocal
             string id = SelectedId();
             if (id == null)
                 return;
-            if (MessageBox.Show(this, "Solicitar exclusão? Se isso liberar acesso, a regra continua ativa por 24 horas.", "Excluir regra",
+            bool isTemporary = snapshot.rules.Any(r => r.id == id && r.temporaryUntil > 0);
+            string question = isTemporary ? "Pedir o fim antecipado? A restrição continua valendo por mais 24 horas antes de sair." :
+                "Solicitar exclusão? Se isso liberar acesso, a regra continua ativa por 24 horas.";
+            if (MessageBox.Show(this, question, isTemporary ? "Pedir fim" : "Excluir regra",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
             try
@@ -954,6 +1003,11 @@ namespace FocoLocal
                         = true, minutes = 20, start = 750, end = 1110, days = 127 });
                 case "--preview-new":
                     return new Editor(null);
+                case "--preview-temporary":
+                    return new TemporaryDialog(null, null);
+                case "--preview-extend":
+                    return new TemporaryDialog(new Rule { name = "Exemplo", domains = new[] { "example.com" }, temporaryUntil =
+                        Engine.Stamp(DateTime.UtcNow.AddHours(50)) }, null);
                 case "--preview-focus":
                     return new FocusDialog(null);
                 default:

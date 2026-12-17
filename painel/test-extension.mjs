@@ -129,6 +129,28 @@ test('popup lists time limits before permanent blocks and shows the study sessio
   const session=studySession([{...quota,focusUntil:now/1000+3600},{...daily,focusUntil:now/1000+5400},permanent],now);
   assert.equal(session.until,now+5400000);assert.deepEqual(session.rules.map(r=>r.id),['q','d']);
   assert.equal(remaining(5400000),'1h 30min');assert.equal(remaining(45000),'1 min');
+  const temporary={...permanent,id:'t',temporaryUntil:now/1000+86400};
+  assert.deepEqual(displayOrder([permanent,quota,temporary]).map(r=>r.id),['t','q','p']);
+});
+
+test('blocked page explains a temporary restriction before any other limit', async () => {
+  const nodes=new Map();
+  const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:true});return nodes.get(id);}};
+  const until=new Date(Date.now()+3*86400000), pad=value=>String(value).padStart(2,'0');
+  const daily={...rule,id:'daily',minutes:40,usedSeconds:2400,blocked:true,reason:'Limite diário atingido'};
+  const temporary={...rule,id:'temporary',always:true,blocked:true,reason:'Restrição temporária',temporaryUntil:until.getTime()/1000};
+  let state={connected:true,rules:[daily,temporary]}, refresh;
+  const context=vm.createContext({document,URLSearchParams,URL,decodeURIComponent,Date,
+    location:{search:'?site=example.com',hash:'#daily'},history:{length:0},window:{close(){}},
+    chrome:{runtime:{sendMessage:async()=>state}},setInterval:fn=>{refresh=fn;}});
+  const module=new vm.SourceTextModule(fs.readFileSync(path.join(root,'extensao/blocked.js'),'utf8'),{context});
+  await module.link(async()=>{const dep=new vm.SourceTextModule(fs.readFileSync(path.join(root,'extensao/rules.mjs'),'utf8'),{context});await dep.link(()=>{});return dep;});
+  await module.evaluate();await refresh();
+  assert.equal(nodes.get('heading').textContent,'Você escolheu ficar um tempo sem este site.');
+  assert.ok(nodes.get('resume').textContent.includes(pad(until.getDate())+'/'+pad(until.getMonth()+1)+' às '+pad(until.getHours())+':'+pad(until.getMinutes())));
+  assert.equal(nodes.get('usage').textContent,'');assert.equal(nodes.get('open').hidden,true);
+  state={connected:true,rules:[{...daily,blocked:false,reason:'Permitido agora',usedSeconds:0}]};await refresh();
+  assert.equal(nodes.get('open').hidden,false);
 });
 
 test('blocked page revokes the reopen button after communication fails', async () => {

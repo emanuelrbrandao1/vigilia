@@ -60,6 +60,7 @@ namespace FocoLocal
     {
         public static Pause Prepare(State state, Rule rule, DateTime utc)
         {
+            Engine.RefusePauseWhileRestricted(state, rule, utc);
             var pause = Engine.LatestPause(state, rule);
             if (pause != null && pause.confirmationPending && !pause.cancelled && !pause.cancelRequested)
                 return pause;

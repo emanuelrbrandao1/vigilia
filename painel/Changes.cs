@@ -14,6 +14,7 @@ namespace FocoLocal
     public static class Changes
     {
         const int Week = 7 * 1440;
+        public const int MaxTemporaryHours = 90 * 24;
         sealed class Schedule
         {
             public bool[] allowed = new bool[Week];
@@ -275,6 +276,8 @@ namespace FocoLocal
             var next = Copy(candidate);
             Engine.Validate(next);
             var old = s.rules.FirstOrDefault(r => r.id == next.id);
+            if (next.temporaryUntil > 0 || (old != null && old.temporaryUntil > 0))
+                throw new Exception("Uma restrição temporária não é editada: prolongue ou aguarde o fim do prazo.");
             if (old != null)
             {
                 next.archived = old.archived;
@@ -287,6 +290,67 @@ namespace FocoLocal
             s.pendingChanges.RemoveAll(p => p.ruleId == next.id);
             Install(s, next, utc);
             return null;
+        }
+
+        // A temporary restriction is a separate rule with an end. It never touches the other rules
+        // of the same site, which go back to deciding alone when it is removed.
+        public static Rule StartTemporary(State s, string name, string[] domains, int hours, DateTime utc)
+        {
+            ApplyDue(s, utc);
+            var sites = (domains ?? new string[0]).Select(Engine.Normalize).Distinct().ToArray();
+            var rule = new Rule
+            {
+                name = String.IsNullOrWhiteSpace(name) ? DefaultTemporaryName(sites) : name,
+                domains = sites,
+                always = true,
+                minutes = 0,
+                temporaryUntil = TemporaryEnd(Engine.Stamp(utc), hours, utc)
+            };
+            Engine.Validate(rule);
+            Install(s, rule, utc);
+            return rule;
+        }
+
+        static string DefaultTemporaryName(string[] sites)
+        {
+            string name = "Sem " + String.Join(", ", sites.Take(2)) + (sites.Length > 2 ? " e outros" : "");
+            return name.Length > 80 ? name.Substring(0, 80) : name;
+        }
+
+        // Adds to the current end, so it can never shorten the restriction.
+        public static Rule ExtendTemporary(State s, string id, int hours, DateTime utc)
+        {
+            ApplyDue(s, utc);
+            var rule = s.rules.FirstOrDefault(r => r.id == id && r.temporaryUntil > 0);
+            if (rule == null)
+                throw new Exception("Esta restrição já terminou.");
+            rule.temporaryUntil = TemporaryEnd(rule.temporaryUntil, hours, utc);
+            s.pendingChanges.RemoveAll(p => p.ruleId == id);
+            return rule;
+        }
+
+        // The request itself waits 24 hours, so it only helps when the end is further away than that.
+        public static bool CanEndEarly(double temporaryUntil, DateTime utc)
+        {
+            return temporaryUntil > Engine.Stamp(utc.AddHours(24));
+        }
+
+        static double TemporaryEnd(double from, int hours, DateTime utc)
+        {
+            double end = from + hours * 3600.0;
+            if (hours < 1 || end > Engine.Stamp(utc) + MaxTemporaryHours * 3600.0)
+                throw new Exception("Escolha de 1 hora a 90 dias, contando a partir de agora.");
+            return end;
+        }
+
+        static bool RemoveExpired(State s, DateTime utc)
+        {
+            var expired = s.rules.Where(r => Engine.Expired(r, utc)).Select(r => r.id).ToArray();
+            s.rules.RemoveAll(r => expired.Contains(r.id));
+            s.pendingChanges.RemoveAll(p => expired.Contains(p.ruleId));
+            foreach (string id in expired)
+                s.usage.Remove(id);
+            return expired.Length > 0;
         }
 
         static PendingChange Queue(State s, string id, string kind, Rule target, DateTime utc)
@@ -311,6 +375,8 @@ namespace FocoLocal
         {
             ApplyDue(s, utc);
             var r = s.rules.First(x => x.id == id);
+            if (r.temporaryUntil > 0)
+                throw new Exception("Uma restrição temporária não é arquivada: ela sai sozinha no fim do prazo.");
             if (!r.archived)
             {
                 var next = Copy(r);
@@ -333,7 +399,11 @@ namespace FocoLocal
         public static PendingChange Delete(State s, string id, DateTime utc)
         {
             ApplyDue(s, utc);
-            var r = s.rules.First(x => x.id == id);
+            var r = s.rules.FirstOrDefault(x => x.id == id);
+            if (r == null)
+                throw new Exception("Esta regra não existe mais. Se era uma restrição temporária, ela já terminou.");
+            if (r.temporaryUntil > 0 && !CanEndEarly(r.temporaryUntil, utc))
+                throw new Exception("Esta restrição termina sozinha em " + Engine.LocalTime(r.temporaryUntil) + ", antes das 24 horas de espera de um pedido.");
             if (!r.archived)
             {
                 var next = Copy(r);
@@ -373,7 +443,7 @@ namespace FocoLocal
                 }
             }
 
-            return changed;
+            return RemoveExpired(s, utc) || changed;
         }
 
         static void ApplyPending(State s, Rule old, PendingChange p, DateTime utc)

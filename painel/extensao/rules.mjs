@@ -56,10 +56,11 @@ export function networkRules(rules) {
 }
 export const OFFLINE_REASON = 'Painel local desconectado';
 export function failClosed(rules) { return rules.map(r => ({ ...r, blocked: true, reason: OFFLINE_REASON })); }
-// Time limits change during the day, so they come first; permanent blocks go last.
+// Temporary restrictions first, then time limits (they change during the day); permanent blocks go last.
+const rank = rule => rule.temporaryUntil > 0 ? 0 : rule.always ? 2 : 1;
 export function displayOrder(rules) {
   return rules.map((rule, index) => ({ rule, index }))
-    .sort((a, b) => Number(!!a.rule.always) - Number(!!b.rule.always) || a.index - b.index)
+    .sort((a, b) => rank(a.rule) - rank(b.rule) || a.index - b.index)
     .map(item => item.rule);
 }
 export function studySession(rules, now = Date.now()) {
@@ -69,6 +70,7 @@ export function studySession(rules, now = Date.now()) {
 }
 const pad = value => String(value).padStart(2, '0');
 export function clockTime(ms) { const date = new Date(ms); return pad(date.getHours()) + ':' + pad(date.getMinutes()); }
+export function dayTime(ms) { const date = new Date(ms); return pad(date.getDate()) + '/' + pad(date.getMonth() + 1) + ' às ' + clockTime(ms); }
 export function remaining(ms) {
   const minutes = Math.max(1, Math.ceil(ms / 60000));
   return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + pad(minutes % 60) + 'min' : minutes + ' min';

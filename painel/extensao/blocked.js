@@ -1,4 +1,4 @@
-import { hostname, target as targetOf, matchingRule, matchesTarget, clockTime } from './rules.mjs';
+import { hostname, target as targetOf, matchingRule, matchesTarget, clockTime, dayTime } from './rules.mjs';
 
 let target;
 let returned = false;
@@ -15,6 +15,10 @@ function setText(id, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
+function isTemporary(rule) {
+  return !!rule?.blocked && rule.temporaryUntil * 1000 > Date.now();
+}
+
 function selectRule(domain, rules, original) {
   // Judge by the blocked address itself: a path rule (youtube.com/shorts) must not look free
   // just because the rest of the site is.
@@ -26,12 +30,13 @@ function selectRule(domain, rules, original) {
   const dailyRule = candidates.find(rule =>
     rule.blocked && rule.reason === 'Limite diário atingido'
   );
-  const rule = dailyRule || (place && matchingRule(place, rules)) || original;
+  const rule = candidates.find(isTemporary) || dailyRule || (place && matchingRule(place, rules)) || original;
   return { rule, candidates };
 }
 
 function headingText(connected, rule, daily) {
   if (!connected) return 'Aguardando conexão com o painel.';
+  if (isTemporary(rule)) return 'Você escolheu ficar um tempo sem este site.';
   if (daily) return 'Seu limite de hoje chegou ao fim.';
   if (rule?.blocked) return 'Este acesso está em pausa.';
   return 'Seu acesso está disponível.';
@@ -45,6 +50,7 @@ function usageText(rule) {
 }
 
 function resumeText(rule, daily) {
+  if (isTemporary(rule)) return 'A restrição termina em ' + dayTime(rule.temporaryUntil * 1000) + ' e sai sozinha. Depois, voltam a valer as suas outras regras.';
   if (rule?.blocked && rule.focusUntil * 1000 > Date.now()) return 'A sessão de estudo termina às ' + clockTime(rule.focusUntil * 1000) + '. As outras regras continuam valendo.';
   if (daily) return 'O limite diário renova à meia-noite do computador. As outras regras continuam valendo.';
   if (rule?.windowQuota) return 'A cota renova na próxima faixa. Outras regras também podem restringir o acesso.';

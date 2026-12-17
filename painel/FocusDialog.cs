@@ -23,13 +23,12 @@ namespace FocoLocal
             Theme.Prepare(this);
             Controls.Add(Theme.Label("Reserve tempo para estudar.", 24, 22, 560, 38, 21, false));
             Controls.Add(Theme.Label("Escolha os sites que ficarão bloqueados durante a sessão.", 24, 72, 560, 28, 11, false));
-            rules = Store.With(s => s.rules.Where(r => !r.archived).ToArray(), false);
-            sites = new CheckedListBox
+            rules = Store.With(s => s.rules.Where(r => !r.archived && r.temporaryUntil == 0).ToArray(), false);
+            sites = new ChoiceList
             {
                 Location = new Point(24, 111),
                 Size = new Size(562, 220),
-                CheckOnClick = true,
-                BorderStyle = BorderStyle.FixedSingle
+                AccessibleName = "Sites da sessão"
             };
             foreach (var r in rules)
             {
@@ -50,12 +49,20 @@ namespace FocoLocal
                 Value = 120
             };
             Controls.Add(duration);
-            var two = Theme.Button("2 horas", 188, 376, 120, false);
-            var three = Theme.Button("3 horas", 324, 376, 120, false);
+            var two = Theme.Option("2 horas", 188, 376, 120);
+            var three = Theme.Option("3 horas", 324, 376, 120);
             Controls.Add(two);
             Controls.Add(three);
             two.Click += (s, e) => duration.Value = 120;
             three.Click += (s, e) => duration.Value = 180;
+            // The number decides which option is white, so typing a value keeps both in agreement.
+            Action mark = () =>
+            {
+                Theme.Choose(two, duration.Value == 120);
+                Theme.Choose(three, duration.Value == 180);
+            };
+            duration.ValueChanged += (s, e) => mark();
+            mark();
             Controls.Add(Theme.Label("O prazo continua correndo com o painel fechado ou o computador suspenso.\nAo terminar," +
                 " voltam a valer as outras regras, incluindo bloqueios permanentes.\nAdicionar tempo nunca" +
                 " encurta uma sessão que já está em andamento.", 24, 432, 562, 69, 9, false));

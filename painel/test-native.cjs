@@ -23,7 +23,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   for(const privateField of ['seen','ready','archivedRules','streakDays','streakLapses','streakDayKinds']) assert.equal(Object.hasOwn(both,privateField),false,privateField+' must remain local');
   assert.equal(both.rules[0].windowQuota,true);assert.ok(both.rules[0].windowUsedSeconds>0);
   assert.equal((await chrome.send(false)).rules[0].windowUsedSeconds,both.rules[0].windowUsedSeconds);
-  const saved=JSON.parse(fs.readFileSync(path.join(temp,'dados.json'),'utf8'));assert.equal(saved.version,8);assert.ok(Object.keys(saved.windowUsage).length>0);assert.ok(saved.seen.Chrome && saved.seen.Edge);
-  console.log('PASS: native framing, pause, shared Chrome/Edge window quota, v1-to-v8 migration, persistence and minimal browser payload');
+  const saved=JSON.parse(fs.readFileSync(path.join(temp,'dados.json'),'utf8'));assert.equal(saved.version,9);assert.ok(Object.keys(saved.windowUsage).length>0);assert.ok(saved.seen.Chrome && saved.seen.Edge);
+  console.log('PASS: native framing, pause, shared Chrome/Edge window quota, v1-to-v9 migration, persistence and minimal browser payload');
  }finally{chrome.child.stdin.end();edge.child.stdin.end();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

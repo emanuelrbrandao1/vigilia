@@ -638,7 +638,93 @@ namespace FocoLocal
             var reelRule = Changes.Copy(pathRule);
             reelRule.domains = new[] { "instagram.com/reels" };
             Check(Changes.Freer(pathRule, reelRule, utc), "Swapping one path for another waits");
+            TemporaryRestrictions(utc);
             return count;
+        }
+
+        static bool Fails(Action action)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        static void TemporaryRestrictions(DateTime utc)
+        {
+            var state = new State();
+            var daily = new Rule { name = "Instagram", domains = new[] { "instagram.com" }, always = false, minutes = 30, start = 0, end = 0 };
+            Changes.Save(state, daily, utc);
+            string before = Store.Json.Serialize(state.rules.First());
+            var ban = Changes.StartTemporary(state, " ", new[] { "https://instagram.com/" }, 72, utc);
+            Check(ban.name == "Sem instagram.com","Temporary restriction without a reason gets a name");
+            Check(ban.temporaryUntil == Engine.Stamp(utc.AddDays(3)) && state.rules.Count == 2, "Temporary restriction ends after the chosen time");
+            var view = Engine.View(state, utc.AddDays(2));
+            Check(view.rules.First().id == ban.id && view.rules.All(r => r.blocked), "Temporary restriction comes first and blocks the site");
+            Check(view.rules.Last().reason.StartsWith("Restrição temporária até"), "Other rule of the site shows the temporary restriction as the cause");
+            var later = utc.AddDays(2);
+            state.usage[daily.id] = 600;
+            Engine.Charge(state, "instagram.com", Engine.Stamp(later.AddSeconds(1)), Engine.Stamp(later.AddSeconds(3)), later.AddSeconds(3));
+            Check(state.usage[daily.id] == 600 && !state.hostUsage.ContainsKey("instagram.com") && state.streakLapses.Count == 0, "Restricted site consumes no quota and no streak");
+            Check(Fails(() => Changes.Archive(state, ban.id, utc)), "Temporary restriction cannot be archived");
+            var weaker = Changes.Copy(ban);
+            weaker.always = false;
+            weaker.temporaryUntil = 0;
+            Check(Fails(() => Changes.Save(state, weaker, utc)), "Temporary restriction cannot be edited into a weaker rule");
+            Check(Fails(() => Engine.StartFocus(state, new[] { ban.id }, 60, utc)), "Study session ignores temporary restrictions");
+            var request = Changes.Delete(state, ban.id, utc);
+            Check(request != null && request.executeAt == Engine.Stamp(utc.AddHours(24)) && state.rules.Contains(ban), "Early end waits 24 hours and keeps blocking");
+            Changes.ExtendTemporary(state, ban.id, 24, utc);
+            Check(ban.temporaryUntil == Engine.Stamp(utc.AddDays(4)) && state.pendingChanges.Count == 0, "Extending adds to the current end and cancels the early end");
+            Check(Fails(() => Changes.ExtendTemporary(state, ban.id, 0, utc)) && Fails(() => Changes.ExtendTemporary(state, ban.id, -5, utc)), "Extension can never shorten");
+            Check(Fails(() => Changes.ExtendTemporary(state, ban.id, 87 * 24, utc)), "Extension respects the 90 day ceiling");
+            Check(Fails(() => Changes.Delete(state, ban.id, utc.AddDays(3).AddHours(1))), "No early end request when the restriction finishes first");
+            Check(!Changes.ApplyDue(state, utc.AddDays(4).AddSeconds(-1)) && state.rules.Count == 2, "Restriction stays until the last second");
+            Check(Changes.ApplyDue(state, utc.AddDays(4)) && state.rules.Count == 1, "Restriction removes itself at the end");
+            Check(Store.Json.Serialize(state.rules.First()) == before, "Other rule of the site is untouched by the restriction");
+            Check(!Engine.View(state, utc.AddDays(4)).rules.First().blocked, "Access goes back to the usual rules");
+            Check(Fails(() => Changes.ExtendTemporary(state, ban.id, 24, utc.AddDays(4))), "A finished restriction cannot be extended");
+            var early = Changes.StartTemporary(state, "Mortificação", new[] { "youtube.com" }, 168, utc);
+            Changes.Delete(state, early.id, utc);
+            Changes.ApplyDue(state, utc.AddHours(24));
+            Check(!state.rules.Contains(early), "Approved early end removes the restriction after the wait");
+            Check(Fails(() => Changes.StartTemporary(state, "", new string[0], 24, utc)) && Fails(() => Changes.StartTemporary(state, "", new[] { "a.com" }, 0, utc))
+                && Fails(() => Changes.StartTemporary(state, "", new[] { "a.com" }, Changes.MaxTemporaryHours + 1, utc)), "Invalid temporary restrictions are refused");
+
+            var paused = new State();
+            var permanent = new Rule { name = "TikTok", domains = new[] { "tiktok.com" }, always = true };
+            Changes.Save(paused, permanent, utc);
+            Engine.RequestPause(paused, permanent, utc);
+            var open = utc.AddMinutes(32);
+            Check(!Engine.View(paused, open).rules.First().blocked, "Pause opens the permanent block without a restriction");
+            Changes.StartTemporary(paused, "", new[] { "tiktok.com" }, 72, utc.AddMinutes(1));
+            Check(Engine.View(paused, open).rules.All(r => r.blocked && r.pauseEndsAt == 0), "A pause already requested does not open a restricted site");
+            Check(Fails(() => Engine.RequestPause(paused, permanent, utc.AddDays(2))), "No new pause during a temporary restriction");
+            Changes.ApplyDue(paused, utc.AddDays(4));
+            Check(!Fails(() => Engine.RequestPause(paused, permanent, utc.AddDays(4))), "Pauses return when the restriction ends");
+            var saved = new State();
+            var tiktok = new Rule { name = "TikTok", domains = new[] { "tiktok.com" }, always = true };
+            Changes.Save(saved, tiktok, utc);
+            PauseRecovery.Prepare(saved, tiktok, utc);
+            Changes.StartTemporary(saved, "", new[] { "tiktok.com" }, 24, utc);
+            Check(Fails(() => PauseRecovery.Prepare(saved, tiktok, utc.AddMinutes(1))), "A pause saved without confirmation is not sent during a restriction");
+
+            var groups = new State();
+            var group = new Rule { name = "Redes", domains = new[] { "instagram.com", "facebook.com" }, always = false, minutes = 30, start = 0, end = 0 };
+            Changes.Save(groups, group, utc);
+            Changes.StartTemporary(groups, "", new[] { "instagram.com" }, 24, utc);
+            Check(!Engine.View(groups, utc).rules.Last().blocked, "Restricting one site of a group keeps the other sites available");
+            Changes.StartTemporary(groups, "", new[] { "youtube.com/shorts" }, 24, utc);
+            Changes.Save(groups, new Rule { name = "YouTube", domains = new[] { "youtube.com" }, always = false, minutes = 75, start = 0, end = 0 }, utc);
+            Check(!Engine.View(groups, utc).rules.Last().blocked, "Restricting a path keeps the rest of the site available");
+            Check(!Changes.CanEndEarly(Engine.Stamp(utc.AddHours(24)), utc) && Changes.CanEndEarly(Engine.Stamp(utc.AddHours(25)), utc), "Early end only exists beyond the 24 hour wait");
+            Check(Engine.TimeLeft(30) == "1 min" && Engine.TimeLeft(5 * 3600) == "5 h 00 min" && Engine.TimeLeft(86400) == "1 dia"
+                && Engine.TimeLeft(2 * 86400 + 3 * 3600) == "2 dias e 3 h", "Remaining time is readable");
         }
     }
 }

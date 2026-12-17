@@ -21,12 +21,17 @@ namespace FocoLocal
         public bool archived = false;
         public double focusUntil = 0;
         public double pauseSuppressedUntil = 0;
+        // Greater than zero only for temporary restrictions: they block until this moment and are then removed.
+        public double temporaryUntil = 0;
         public int minutes = 30, start = 0, end = 0, days = 127;
     }
 
     public class State
     {
-        public int version = 8;
+        // 9: temporary restrictions. An older program would drop the end date and keep the block
+        // forever, so it must refuse the file instead.
+        public const int Current = 9;
+        public int version = Current;
         public List<PendingChange> pendingChanges = new List<PendingChange>();
         public List<Pause> pauses = new List<Pause>();
         public List<Rule> rules = new List<Rule>();
@@ -54,7 +59,7 @@ namespace FocoLocal
         public int minutes, start, end, days;
         public double usedSeconds;
         public double windowUsedSeconds;
-        public double focusUntil;
+        public double focusUntil, temporaryUntil;
         public double pauseRequestedAt, pauseStartsAt, pauseEndsAt;
     }
 
@@ -185,6 +190,41 @@ namespace FocoLocal
             return a.Any(x => b.Any(y => Match(x, y) || Match(y, x)));
         }
 
+        public static bool Expired(Rule r, DateTime utc)
+        {
+            return r.temporaryUntil > 0 && r.temporaryUntil <= Stamp(utc);
+        }
+
+        // The running temporary restriction that covers any site of this rule (possibly the rule itself).
+        public static Rule TemporaryFor(State s, Rule r, DateTime utc)
+        {
+            return s.rules.Where(t => !t.archived && t.temporaryUntil > Stamp(utc)
+                && r.domains.Any(d => t.domains.Any(entry => Match(d, entry))))
+                .OrderByDescending(t => t.temporaryUntil).FirstOrDefault();
+        }
+
+        public static void RefusePauseWhileRestricted(State s, Rule r, DateTime utc)
+        {
+            var temporary = TemporaryFor(s, r, utc);
+            if (temporary != null)
+                throw new Exception("Restrição temporária até " + LocalTime(temporary.temporaryUntil) + ". Não há pausa durante ela.");
+        }
+
+        public static string LocalTime(double stamp)
+        {
+            return Epoch.AddSeconds(stamp).ToLocalTime().ToString("dd/MM HH:mm");
+        }
+
+        // Minutes are rounded up, so a running restriction never shows "0 min".
+        public static string TimeLeft(double seconds)
+        {
+            int minutes = (int)Math.Ceiling(Math.Max(0, seconds) / 60);
+            int days = minutes / 1440, hours = minutes % 1440 / 60;
+            if (days > 0)
+                return days + (days == 1 ? " dia" : " dias") + (hours > 0 ? " e " + hours + " h" : "");
+            return hours > 0 ? hours + " h " + (minutes % 60).ToString("00") + " min" : minutes + " min";
+        }
+
         // Pause the panel can count down: confirmed, not cancelled, not overridden by study or a tightened rule.
         public static Pause LivePause(State s, Rule r, DateTime utc)
         {
@@ -194,7 +234,8 @@ namespace FocoLocal
             bool available = r.always && !r.archived && !r.domains.Any(HasPath)
                 && r.focusUntil <= now && now >= r.pauseSuppressedUntil
                 && p != null && !p.cancelled && !p.confirmationPending
-                && !p.cancelRequested && now < p.endsAt;
+                && !p.cancelRequested && now < p.endsAt
+                && TemporaryFor(s, r, utc) == null;
             return available ? p : null;
         }
 
@@ -209,7 +250,8 @@ namespace FocoLocal
             var p = LatestPause(s, r);
             return !r.archived && r.always && !r.domains.Any(HasPath) && now >= r.pauseSuppressedUntil
                 && p != null && !p.confirmationPending && !p.cancelRequested
-                && !p.cancelled && now >= p.startsAt && now < p.endsAt;
+                && !p.cancelled && now >= p.startsAt && now < p.endsAt
+                && TemporaryFor(s, r, utc) == null;
         }
 
         public static Pause RequestPause(State s, Rule r, DateTime utc)
@@ -220,6 +262,7 @@ namespace FocoLocal
                 throw new Exception("A pausa vale só para sites inteiros. Regras com caminho, como youtube.com/shorts, não têm pausa.");
             if (r.focusUntil > Stamp(utc))
                 throw new Exception("Aguarde o fim da sessão de estudo antes de pedir uma pausa.");
+            RefusePauseWhileRestricted(s, r, utc);
             var last = LatestPause(s, r);
             if (last != null && Stamp(utc) < last.nextAt)
                 throw new Exception("Novo pedido disponível em " + Epoch.AddSeconds(last.nextAt).ToLocalTime().ToString("dd/MM HH:mm") + ".");
@@ -240,6 +283,9 @@ namespace FocoLocal
         {
             var p = LatestPause(s, r);
             double now = Stamp(utc);
+            var temporary = TemporaryFor(s, r, utc);
+            if (temporary != null)
+                return "Restrição temporária até " + LocalTime(temporary.temporaryUntil) + " · sem pausa até lá.";
             if (p != null && p.cancelRequested && !p.cancelled)
                 return "Cancelamento aguardando confirmação do Windows.";
             if (p != null && p.confirmationPending && !p.cancelled)
@@ -272,6 +318,8 @@ namespace FocoLocal
                 throw new Exception("Revise os minutos, os horários e os dias permitidos.");
             if (rule.windowQuota && (rule.always || rule.blockWindow || rule.minutes == 0))
                 throw new Exception("A cota na faixa precisa ter pelo menos 1 minuto e não pode ser combinada com outro modo.");
+            if (rule.temporaryUntil < 0 || (rule.temporaryUntil > 0 && !rule.always))
+                throw new Exception("A restrição temporária bloqueia o site o tempo todo até o fim do prazo.");
         }
 
         public static bool InWindow(Rule r, DateTime local)
@@ -324,6 +372,10 @@ namespace FocoLocal
         {
             if (r.archived)
                 return "Arquivada";
+            if (Expired(r, local.ToUniversalTime()))
+                return "Permitido agora";
+            if (r.temporaryUntil > 0)
+                return "Restrição temporária até " + LocalTime(r.temporaryUntil);
             if (r.always && r.focusUntil <= Stamp(local.ToUniversalTime()) && Paused(s, r, local.ToUniversalTime()))
                 return "Permitido agora";
             if (r.always)
@@ -352,7 +404,7 @@ namespace FocoLocal
         {
             if (minutes < 1 || minutes > 1440)
                 throw new Exception("Escolha de 1 a 1440 minutos.");
-            if (ids == null || ids.Length == 0 || ids.Any(id => !s.rules.Any(r => r.id == id && !r.archived)))
+            if (ids == null || ids.Length == 0 || ids.Any(id => !s.rules.Any(r => r.id == id && !r.archived && r.temporaryUntil == 0)))
                 throw new Exception("Selecione pelo menos um site ativo da lista.");
             double until = Stamp(utc.AddMinutes(minutes));
             foreach (var r in s.rules.Where(r => ids.Contains(r.id)))
@@ -372,7 +424,7 @@ namespace FocoLocal
             double seconds = Math.Max(0, to - Math.Max(uniqueFrom, midnight));
             if (to <= uniqueFrom)
                 return;
-            var matches = s.rules.Where(r => !r.archived && r.domains.Any(d => Match(host, d))).ToArray();
+            var matches = s.rules.Where(r => !r.archived && !Expired(r, utc) && r.domains.Any(d => Match(host, d))).ToArray();
             // All matching rules must permit access. Evaluate before updating any
             // counter, so a quota reached by this sample still charges its siblings.
             if (matches.Any(r => Reason(r, s, local) != "Permitido agora"))
@@ -443,7 +495,9 @@ namespace FocoLocal
             DateTime local = utc.ToLocalTime();
             Rollover(state, local);
             Streak.Ensure(state, local);
-            var active = state.rules.Where(rule => !rule.archived).ToArray();
+            // Temporary restrictions come first: they are the reason to show while they run.
+            var active = state.rules.Where(rule => !rule.archived && !Expired(rule, utc))
+                .OrderBy(rule => rule.temporaryUntil > 0 ? 0 : 1).ToArray();
             var rows = active.Select(rule => CreateRow(state, rule, utc, local)).ToList();
             ApplyEffectiveBlocks(state, active, rows, local);
             return new Snapshot
@@ -480,6 +534,7 @@ namespace FocoLocal
                 windowQuota = rule.windowQuota,
                 windowUsedSeconds = WindowUsed(rule, state, local),
                 focusUntil = rule.focusUntil,
+                temporaryUntil = rule.temporaryUntil,
                 minutes = rule.minutes,
                 start = rule.start,
                 end = rule.end,
@@ -691,8 +746,8 @@ namespace FocoLocal
                 if (!held)
                     throw new Exception("O painel está ocupado. Tente novamente.");
                 State s = LoadState();
-                bool migrated = s.version < 8;
-                s.version = 8;
+                bool migrated = s.version < State.Current;
+                s.version = State.Current;
                 bool due = Changes.ApplyDue(s, DateTime.UtcNow);
                 due |= Streak.Ensure(s, DateTime.Now);
                 T result = action(s);
@@ -712,7 +767,7 @@ namespace FocoLocal
             if (!File.Exists(FilePath))
                 return new State();
             var state = Json.Deserialize<State>(File.ReadAllText(FilePath, Encoding.UTF8));
-            if (state == null || state.version < 1 || state.version > 8
+            if (state == null || state.version < 1 || state.version > State.Current
                 || state.rules == null || state.pendingChanges == null
                 || state.pauses == null || state.usage == null
                 || state.windowUsage == null || state.seen == null || state.ready == null)
