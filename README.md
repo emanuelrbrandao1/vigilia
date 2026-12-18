@@ -8,13 +8,15 @@ O projeto surgiu da inspiração em aplicações como o Cold Turkey e em extens�
 
 Você define os horários, as cotas de uso e os períodos de foco que fazem sentido para sua rotina em um painel no Windows. A extensão aplica os limites no Chrome e no Edge, contando o tempo na aba ativa com o navegador em primeiro plano.
 
-![Painel do Vigília com regras e histórico fictícios](docs/painel-demo.png)
+![Demonstração: a cota do site acaba, a página de bloqueio aparece, o pedido de mais tempo espera 24 horas e a redução vale na hora](docs/demo.gif)
 
-A imagem usa dados de demonstração. O projeto está em fase de protótipo e a instalação é manual.
+A demonstração usa telas do programa com dados fictícios. O projeto está em fase de protótipo e a instalação é manual.
 
 Para avaliar a implementação, consulte as [decisões técnicas e a revisão de funcionamento](docs/engenharia.md). O serviço que altera o hosts é opcional e ainda tem [limitações de segurança conhecidas](SECURITY.md).
 
 ## O que ele faz
+
+![Painel do Vigília com regras e histórico fictícios](docs/painel-demo.png)
 
 - Bloqueio permanente, horários de bloqueio e cotas de minutos por dia ou por faixa.
 - Sessões de estudo com duração escolhida pelo usuário.
@@ -45,6 +47,14 @@ flowchart LR
 O painel e o conector são escritos em C# com .NET Framework 4.8. A extensão usa JavaScript e Manifest V3. PowerShell cuida da instalação, dos atalhos e do bloqueio permanente no Windows.
 
 A lista de bloqueios do Windows é independente das cotas da extensão. Um site presente nas duas listas continua bloqueado pelo Windows mesmo com minutos disponíveis. O serviço opcional coordena a retirada e a restauração das entradas durante uma pausa solicitada.
+
+## Decisões técnicas
+
+- **Restringir vale na hora, liberar espera 24 horas.** Para saber se uma edição libera acesso, o motor compara o que a regra antiga e a nova permitem em cada minuto da semana, e não os campos do formulário. Mudar o modo da regra passa pela mesma comparação ([`Changes.cs`](painel/Changes.cs)).
+- **A contagem fica no conector, não na extensão.** Assim, Chrome e Edge gastam a mesma cota, e ela continua valendo com o painel fechado.
+- **Na falha, a extensão bloqueia.** Isso já teve um custo: uma regra com caminho passou do limite de memória do Chrome, que recusa a atualização inteira, e os outros sites com regra também foram bloqueados. A correção trocou uma expressão regular ([`35ea24d`](https://github.com/emanuelrbrandao1/vigilia/commit/35ea24d)).
+
+Mais detalhes em [decisões técnicas e revisão de funcionamento](docs/engenharia.md).
 
 ## Instalar pelo código
 
@@ -108,3 +118,7 @@ A contagem pausa após 60 segundos sem interação de teclado ou mouse, inclusiv
 Os dados ficam na pasta da instalação. A extensão identifica o endereço da aba ativa e salva totais dos sites configurados, sem histórico completo de navegação ou leitura do conteúdo das páginas. Se a pasta estiver em um serviço de sincronização, os dados podem ser sincronizados por esse serviço.
 
 Este repositório contém código e material de demonstração. Não inclui dados de uso, backups do hosts, configuração pessoal de DNS ou credenciais. Não há instalador assinado ou extensão publicada nas lojas nesta versão.
+
+## Licença
+
+Distribuído sob a [licença MIT](LICENSE).

@@ -59,6 +59,5 @@ Os testes de navegador confirmaram conexão e correspondência das regras em per
 - Criar um teste de navegador com conector e dados inteiramente isolados, executável na CI. Hoje há testes de protocolo e navegador em caminhos separados.
 - Validar instalação, atualização, desinstalação, escalas de tela e recuperação em uma máquina Windows limpa. A compilação isolada não comprova toda essa experiência.
 - Definir política de retenção, localização dos dados e recuperação de arquivo corrompido. A leitura atual falha sem sobrescrever o arquivo inválido, mas não recupera automaticamente o backup.
-- Escolher uma licença antes de anunciar permissões de reutilização do código. O repositório público ainda não contém uma licença.
 
 O projeto pode ser demonstrado como um protótipo funcional com limitações declaradas. A compilação e os testes ajudam a avaliar o trabalho, mas não sustentam promessas de bloqueio inviolável, proteção empresarial ou produção já endurecida.
