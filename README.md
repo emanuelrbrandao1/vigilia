@@ -19,6 +19,8 @@ Para avaliar a implementação, consulte as [decisões técnicas e a revisão de
 - Bloqueio permanente, horários de bloqueio e cotas de minutos por dia ou por faixa.
 - Sessões de estudo com duração escolhida pelo usuário.
 - Restrições temporárias de um site (1 dia, 3 dias, 1 semana ou outro prazo), que terminam sozinhas.
+- Grupos prontos de sites (Redes sociais, Vídeos curtos, Streaming e Vídeos) para criar uma regra mais rápido.
+- Limite só para uma parte de um site, como `youtube.com/shorts` ou `instagram.com/reels`, sem limitar o resto.
 - Cota compartilhada entre Chrome e Edge.
 - Várias regras para o mesmo domínio: por exemplo, 20 minutos na faixa escolhida e no máximo 40 minutos no dia inteiro. Todas precisam permitir o acesso.
 - Arquivamento de regras sem perder a configuração.
