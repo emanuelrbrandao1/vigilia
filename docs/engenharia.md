@@ -46,7 +46,9 @@ Na interface, `ActionButton.Active` pinta a opção atual como um botão princip
 
 ## Verificação
 
-Os comandos estão no README. A revisão executou 202 verificações C#, sete cenários da extensão, integração com conectores em diretórios temporários e testes PowerShell em hosts fictício. Também compilou uma cópia limpa dos arquivos-fonte, sem dados pessoais, registro do conector ou instalação do serviço.
+Os comandos estão no README. Em 16/12/2026, a CI executava 273 verificações C# e 13 cenários da extensão.
+
+A revisão de 02/11/2026 executou 202 verificações C#, sete cenários da extensão, integração com conectores em diretórios temporários e testes PowerShell em hosts fictício. Também compilou uma cópia limpa dos arquivos-fonte, sem dados pessoais, registro do conector ou instalação do serviço.
 
 Os testes de navegador confirmaram conexão e correspondência das regras em perfis temporários do Chrome e Edge. No Chrome, também confirmaram o encaminhamento de um site com cota esgotada à página do Vigília. São opcionais e usam a instalação já registrada. Não fazem parte da CI e não substituem testes em uma máquina Windows limpa. O serviço elevado não foi instalado nem exercitado contra o hosts real nesta revisão.
 
